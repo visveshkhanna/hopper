@@ -12,9 +12,11 @@ only passes ``nextitem=None`` when no work is left to claim.
 
 The coordinator may be a few hundred milliseconds away, and a suite can have
 thousands of files, so the test thread never waits on a round trip it can avoid.
-One I/O thread sends reports in the background and makes the next claim while
-the last few tests of the current file run, starting early enough to cover the
-measured claim latency. Requests go out in order on that one thread.
+Background threads send reports, several at once, since a run of short files
+can finish faster than one report per round trip. Another makes the next claim while
+the last few tests held run, starting early enough to cover the measured claim
+latency, and asks for enough work to cover the claim after it: files shorter
+than a round trip come several to a lease.
 """
 
 from __future__ import annotations
@@ -76,8 +78,13 @@ class QueueRunner:
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _stop: threading.Event = field(default_factory=threading.Event)
     _heartbeat_s: float = 5.0
-    _io: futures.ThreadPoolExecutor = field(
-        default_factory=lambda: futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="hopper-io")
+    # Separate threads, so a claim never queues behind a report. Reports are
+    # independent and idempotent, so they need no order among themselves.
+    _reporter: futures.ThreadPoolExecutor = field(
+        default_factory=lambda: futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="hopper-report")
+    )
+    _claimer: futures.ThreadPoolExecutor = field(
+        default_factory=lambda: futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="hopper-claim")
     )
     _reports: list[futures.Future[None]] = field(default_factory=list)
     _claim: futures.Future[tuple[dict[str, Any], float]] | None = None
@@ -159,7 +166,7 @@ class QueueRunner:
 
         def start_claim() -> None:
             if self._claim is None and not complete:
-                self._claim = self._io.submit(self._timed_claim)
+                self._claim = self._claimer.submit(self._timed_claim)
 
         def settle(block: bool) -> None:
             """Take the answer to the claim in flight (making one if none is), into the queue."""
@@ -183,6 +190,12 @@ class QueueRunner:
                     raise HopperError(f"unexpected claim answer {kind!r}")
                 if not block:
                     return
+                if self._reports:
+                    # Files are still leased because our own reports have not
+                    # landed: let them all land, then ask again, rather than
+                    # spend a claim per report.
+                    self._drain()
+                    continue
                 # Other workers still hold files. Wait: if one of them dies its
                 # lease expires and the file comes back to us.
                 pause = answer.get("retry_ms", 500) / 1000
@@ -239,7 +252,8 @@ class QueueRunner:
 
     def _timed_claim(self) -> tuple[dict[str, Any], float]:
         start = time.monotonic()
-        answer = self.client.claim()
+        # Enough work that the claim after this one can start, and finish, before it runs out.
+        answer = self.client.claim(want_ms=round(2000 * self._claim_s))
         return answer, time.monotonic() - start
 
     def _accept(self, lease: dict[str, Any], queue: deque[_Slot], left: dict[tuple[str, str], int]) -> None:
@@ -267,7 +281,7 @@ class QueueRunner:
             results.append({"id": t, "outcome": outcome, "duration": round(o.duration if o else 0.0, 6)})
         last = not any(k[0] == lease for k in self._lease_tests)
         self.ran_files += 1
-        self._reports.append(self._io.submit(self._send_report, lease, path, results, last))
+        self._reports.append(self._reporter.submit(self._send_report, lease, path, results, last))
 
     def _send_report(self, lease: str, path: str, results: list[dict[str, Any]], last: bool) -> None:
         self.client.report(lease, path, results)
@@ -300,7 +314,8 @@ class QueueRunner:
         # is released with the others instead of idling until it expires.
         inflight = [*self._reports, *([self._claim] if self._claim else [])]
         futures.wait(inflight, timeout=_DRAIN_ON_STOP_S)
-        self._io.shutdown(wait=False, cancel_futures=True)
+        self._reporter.shutdown(wait=False, cancel_futures=True)
+        self._claimer.shutdown(wait=False, cancel_futures=True)
         claim, self._claim = self._claim, None
         if claim and claim.done() and not claim.cancelled() and claim.exception() is None:
             answer, _ = claim.result()

@@ -57,8 +57,12 @@ class Client:
     def join(self, manifest: dict[str, Any], environment: dict[str, str]) -> dict[str, Any]:
         return self._post("join", {"manifest": manifest, "environment": environment})
 
-    def claim(self) -> dict[str, Any]:
-        return self._post("claim", {"request": uuid.uuid4().hex})
+    def claim(self, want_ms: int = 0) -> dict[str, Any]:
+        """Claim work. ``want_ms`` asks for at least that much estimated work, as several files if need be."""
+        body: dict[str, Any] = {"request": uuid.uuid4().hex}
+        if want_ms > 0:
+            body["want_ms"] = want_ms
+        return self._post("claim", body)
 
     def heartbeat(self, leases: list[str]) -> dict[str, Any]:
         return self._post("heartbeat", {"leases": leases}, deadline_s=min(self.deadline_s, 10.0))

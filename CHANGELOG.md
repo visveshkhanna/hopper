@@ -13,4 +13,4 @@ All notable changes to pytest-hopper are documented here. The format follows [Ke
 
 ### Changed
 
-- Queue mode sends reports in the background and makes the next claim while the current file's last tests run, so a distant coordinator no longer adds two round trips per file to every worker.
+- Queue mode sends reports in the background and makes the next claim while the current file's last tests run, so a distant coordinator no longer adds two round trips per file to every worker. Claims ask for enough work (`want_ms`) to cover the next claim, so runs of very short files come several to a lease.

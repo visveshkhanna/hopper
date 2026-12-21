@@ -53,8 +53,10 @@ Errors: `409 manifest_mismatch`, `409 stale_attempt` (the build has moved to a l
 ### `POST claim`
 
 ```json
-{ "worker": "w1", "attempt": 1, "request": "6f1c…" }
+{ "worker": "w1", "attempt": 1, "request": "6f1c…", "want_ms": 700 }
 ```
+
+`want_ms` is optional. It asks for at least that much estimated work: the coordinator adds the next longest pending files to the lease until their estimates reach it (capped at 10 s and 64 files). A worker far from the coordinator uses it so that files shorter than a round trip do not leave it idle between claims. Without it, a lease holds one file.
 
 Returns one of:
 
@@ -64,7 +66,9 @@ Returns one of:
 { "kind": "complete" }
 ```
 
-`wait` means other workers hold the remaining files. Keep polling: if one dies, its lease expires and the file is handed out again. Files are handed out longest first, by known duration.
+`wait` means workers, possibly this one, hold the remaining files, or their reports have not landed yet. Keep polling: if one dies, its lease expires and the file is handed out again. Files are handed out longest first, by known duration.
+
+A lease with several files is reported one file at a time. It stays live, and needs heartbeats, until every one of its files is reported or it is released; when it expires, its unreported files go back to pending.
 
 ### `POST heartbeat`
 
