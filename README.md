@@ -21,6 +21,7 @@ See [packages/pytest-hopper](packages/pytest-hopper/README.md) for options and g
 | Path | Contents |
 |---|---|
 | [`packages/pytest-hopper`](packages/pytest-hopper) | the pytest plugin |
+| [`bench`](bench) | the benchmark against pytest-split on public suites |
 | [`docs/protocol.md`](docs/protocol.md) | the coordination protocol |
 | [`docs/adr`](docs/adr) | architecture decisions |
 

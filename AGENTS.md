@@ -11,7 +11,8 @@ Hopper splits a pytest suite across CI runners. Static mode is a drop-in for pyt
 | `packages/pytest-hopper` | the published PyPI package: options, static splitting, durations file, queue-mode run loop, protocol client |
 | `docs/protocol.md` | the coordination protocol, the contract between the plugin and any coordinator |
 | `docs/adr` | architecture decisions; read 0002 before touching queue mode |
-| `.github` | CI |
+| `bench` | pytest-split against queue mode on pinned public suites, run by the manual `bench` workflow |
+| `.github` | CI and the benchmark workflow |
 
 The coordinator lives in the private `hopper-cloud` repository (see [ADR 1](docs/adr/0001-open-client-hosted-coordinator.md)). Its end-to-end suite installs this plugin from a sibling checkout, so a plugin change should be checked there too: `cd ../hopper-cloud && pnpm e2e`.
 

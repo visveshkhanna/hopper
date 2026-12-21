@@ -1,0 +1,126 @@
+# The real pytest-split against queue mode on the same pinned public suite, at
+# the same time, on GitHub's runners. See bench/README.md.
+#
+# Manual only: it uses the coordinator's secrets, which must never be available
+# to pull requests.
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [sympy, sklearn]
+        default: sympy
+      shards:
+        type: choice
+        options: ["2", "4", "8"]
+        default: "4"
+      durations:
+        description: "none: no timing data (a new project); fresh: bench/durations/<suite>.json"
+        type: choice
+        options: [none, fresh]
+        default: none
+      kill_after:
+        description: "SIGKILL shard 1 of each mode after this many seconds, on the first attempt (0: never)"
+        default: "0"
+      hopper_ref:
+        description: "pytest-hopper git ref to install"
+        default: main
+
+run-name: bench ${{ inputs.suite }} x${{ inputs.shards }}, ${{ inputs.durations }} durations, kill ${{ inputs.kill_after }}, ${{ inputs.hopper_ref }}
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SUITE: ${{ inputs.suite }}
+  SHARDS: ${{ inputs.shards }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - id: plan
+        run: echo "shards=$(python3 -c "import os; print(list(range(1, int(os.environ['SHARDS']) + 1)))")" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [static, queue]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      MODE: ${{ matrix.mode }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Prepare suite
+        env:
+          HOPPER_REF: ${{ inputs.hopper_ref }}
+        run: bench/suite.sh "$SUITE" "$MODE" "$RUNNER_TEMP/suite" "$HOPPER_REF"
+      - name: Run shard
+        env:
+          KILL: ${{ matrix.shard == 1 && github.run_attempt == 1 && inputs.kill_after || '0' }}
+          DURATIONS: ${{ inputs.durations == 'fresh' && format('bench/durations/{0}.json', inputs.suite) || '' }}
+          HOPPER_BUILD_ID: ${{ github.repository }}/${{ github.run_id }}/queue
+          HOPPER_URL: ${{ matrix.mode == 'queue' && secrets.HOPPER_URL || '' }}
+          HOPPER_TOKEN: ${{ matrix.mode == 'queue' && secrets.HOPPER_TOKEN || '' }}
+        run: |
+          args=(--suite "$SUITE" --mode "$MODE" --shard "$SHARD" --shards "$SHARDS"
+                --suite-dir "$RUNNER_TEMP/suite" --out "$RUNNER_TEMP/out" --kill-after "$KILL")
+          if [ -n "$DURATIONS" ]; then args+=(--durations "$PWD/$DURATIONS"); fi
+          python3 bench/run_shard.py "${args[@]}"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-${{ matrix.mode }}-${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+
+  summarize:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bench-*
+          path: artifacts
+          merge-multiple: true
+      - name: Fetch job times and coordinator status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOPPER_URL: ${{ secrets.HOPPER_URL }}
+          HOPPER_TOKEN: ${{ secrets.HOPPER_TOKEN }}
+          BUILD: ${{ github.repository }}/${{ github.run_id }}/queue@py3.12-linux
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" > jobs.json
+          build=$(python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['BUILD'], safe=''))")
+          curl -sf -A hopper-bench -H "Authorization: Bearer $HOPPER_TOKEN" "$HOPPER_URL/v0/builds/$build/status" > status.json || rm -f status.json
+      - name: Summarize
+        run: |
+          python3 bench/summarize.py artifacts --jobs jobs.json --status status.json \
+            --out result.json --durations-out "$SUITE.json" >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result-a${{ github.run_attempt }}
+          path: |
+            result.json
+            jobs.json
+            ${{ inputs.suite }}.json
