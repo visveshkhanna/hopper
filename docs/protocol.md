@@ -48,7 +48,7 @@ Creates the build if it does not exist. A higher `attempt` than the build's star
 { "build": "…", "attempt": 1, "state": "running", "lease_ttl_ms": 30000, "heartbeat_ms": 5000 }
 ```
 
-Errors: `409 manifest_mismatch`, `409 stale_attempt` (the build has moved to a later attempt).
+Errors: `409 manifest_mismatch` (the message and the `extra` and `missing` lists give examples of the tests that differ), `409 stale_attempt` (the build has moved to a later attempt).
 
 ### `POST claim`
 
