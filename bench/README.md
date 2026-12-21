@@ -13,3 +13,5 @@ Runs one pinned public suite two ways at the same time, on separate GitHub runne
 Queue runs need a coordinator: the `HOPPER_URL` and `HOPPER_TOKEN` repository secrets. To measure what a lost runner costs, set `kill_after`, then re-run the failed jobs.
 
 Runner speed varies, so one run proves little. Repeat a configuration and compare the modes within each run.
+
+In scikit-learn, `test_lml_gradient` is left out of both modes. Its test names contain computed numbers whose last digit differs between GitHub's runners, and the queue refuses a runner that collects different tests.

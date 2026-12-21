@@ -21,7 +21,19 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 # What to pass pytest for each suite that suite.sh can prepare.
-SUITES = {"sympy": ["sympy"], "sklearn": ["--pyargs", "sklearn"]}
+# test_lml_gradient's names contain np.logspace values whose last digit depends
+# on the runner's CPU, so two runners can collect different tests, which the
+# queue refuses. Left out of both modes.
+_GP = ".venv/lib/python3.12/site-packages/sklearn/gaussian_process/tests"
+SUITES = {
+    "sympy": ["sympy"],
+    "sklearn": [
+        "--pyargs",
+        "sklearn",
+        f"--deselect={_GP}/test_gpc.py::test_lml_gradient",
+        f"--deselect={_GP}/test_gpr.py::test_lml_gradient",
+    ],
+}
 
 
 def command(args: argparse.Namespace) -> list[str]:
