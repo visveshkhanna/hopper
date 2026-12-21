@@ -1,0 +1,35 @@
+# Python workspace. The plugin is the only Python package for now.
+[project]
+name = "hopper-workspace"
+version = "0"
+requires-python = ">=3.10"
+dependencies = ["pytest-hopper"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/pytest-hopper"]
+
+[tool.uv.sources]
+pytest-hopper = { workspace = true }
+
+[dependency-groups]
+dev = ["pytest>=9.2", "ruff>=0.17.8", "ty>=1.5.0"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pytest_hopper"]
+
+[tool.pytest.ini_options]
+testpaths = ["packages/pytest-hopper/tests"]
+addopts = ["-p", "pytester", "--strict-markers"]
+
+[tool.ty.environment]
+python-version = "3.10"

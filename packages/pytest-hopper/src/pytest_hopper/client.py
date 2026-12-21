@@ -1,0 +1,116 @@
+"""HTTP client for the coordination protocol (see docs/protocol.md).
+
+Standard library only: the plugin must install into any test environment
+without pulling in a dependency that could clash with the project's own.
+
+Every request is safe to retry. Claims carry a client-generated request ID,
+so a claim whose response was lost returns the same lease on retry instead of
+orphaning one.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from . import __version__
+
+PROTOCOL = "v0"
+
+
+class HopperError(Exception):
+    """The coordinator refused a request, or the plugin cannot continue."""
+
+
+class Unavailable(HopperError):
+    """The coordinator could not be reached before the retry deadline."""
+
+
+class Conflict(HopperError):
+    def __init__(self, code: str, message: str, body: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.code = code
+        self.body = body
+
+
+@dataclass
+class Client:
+    url: str
+    build: str
+    worker: str
+    attempt: int
+    token: str | None = None
+    deadline_s: float = 60.0
+    request_timeout_s: float = 15.0
+    sleep: Callable[[float], None] = time.sleep
+
+    def join(self, manifest: dict[str, Any], environment: dict[str, str]) -> dict[str, Any]:
+        return self._post("join", {"manifest": manifest, "environment": environment})
+
+    def claim(self) -> dict[str, Any]:
+        return self._post("claim", {"request": uuid.uuid4().hex})
+
+    def heartbeat(self, leases: list[str]) -> dict[str, Any]:
+        return self._post("heartbeat", {"leases": leases}, deadline_s=min(self.deadline_s, 10.0))
+
+    def report(self, lease: str, path: str, results: list[dict[str, Any]]) -> dict[str, Any]:
+        return self._post("report", {"lease": lease, "file": path, "results": results})
+
+    def release(self, leases: list[str]) -> dict[str, Any]:
+        return self._post("release", {"leases": leases}, deadline_s=min(self.deadline_s, 5.0))
+
+    def status(self) -> dict[str, Any]:
+        return self._request("GET", "status", None, self.deadline_s)
+
+    def _post(self, op: str, body: dict[str, Any], deadline_s: float | None = None) -> dict[str, Any]:
+        payload = {"worker": self.worker, "attempt": self.attempt, **body}
+        return self._request("POST", op, payload, self.deadline_s if deadline_s is None else deadline_s)
+
+    def _request(self, method: str, op: str, body: dict[str, Any] | None, deadline_s: float) -> dict[str, Any]:
+        build = urllib.parse.quote(self.build, safe="")
+        url = f"{self.url.rstrip('/')}/{PROTOCOL}/builds/{build}/{op}"
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        headers = {"Content-Type": "application/json", "User-Agent": f"pytest-hopper/{__version__}"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+
+        give_up = time.monotonic() + deadline_s
+        delay = 0.2
+        last_error = "no attempt made"
+        while True:
+            try:
+                req = urllib.request.Request(url, data=data, method=method, headers=headers)
+                with urllib.request.urlopen(req, timeout=self.request_timeout_s) as resp:
+                    return json.loads(resp.read() or b"{}")
+            except urllib.error.HTTPError as exc:
+                parsed = _error_body(exc)
+                if exc.code == 409:
+                    raise Conflict(parsed.get("error", "conflict"), parsed.get("message", str(exc)), parsed) from exc
+                if exc.code < 500 and exc.code != 429:
+                    raise HopperError(f"coordinator rejected {op}: {parsed.get('message', exc)}") from exc
+                last_error = f"HTTP {exc.code}"
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                # ValueError covers a truncated JSON body from a dropped connection.
+                last_error = str(getattr(exc, "reason", exc))
+            if time.monotonic() + delay > give_up:
+                raise Unavailable(
+                    f"cannot reach the Hopper coordinator at {self.url} ({op}: {last_error}) after {deadline_s:.0f}s"
+                )
+            self.sleep(delay * (0.5 + random.random()))
+            delay = min(delay * 2, 5.0)
+
+
+def _error_body(exc: urllib.error.HTTPError) -> dict[str, Any]:
+    try:
+        parsed = json.loads(exc.read() or b"{}")
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}

@@ -1,0 +1,35 @@
+[project]
+name = "pytest-hopper"
+dynamic = ["version"]
+description = "Split and queue a pytest suite across CI runners, so every shard finishes together."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Visvesh Khanna", email = "visveshkhanna@gmail.com" }]
+requires-python = ">=3.10"
+dependencies = ["pytest>=7.4"]
+keywords = ["pytest", "ci", "github-actions", "test-splitting", "sharding"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Framework :: Pytest",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Homepage = "https://github.com/visveshkhanna/hopper"
+Issues = "https://github.com/visveshkhanna/hopper/issues"
+Changelog = "https://github.com/visveshkhanna/hopper/blob/main/CHANGELOG.md"
+
+[project.entry-points.pytest11]
+hopper = "pytest_hopper.plugin"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/pytest_hopper/__init__.py"
