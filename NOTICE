@@ -1,0 +1,11 @@
+Hopper
+======
+
+Copyright 2026 Visvesh Khanna
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Hopper's static splitting reproduces the behaviour of pytest-split
+(https://github.com/jerry-git/pytest-split), MIT License: its command-line
+options, its .test_durations file format and its two splitting algorithms.
+No source code is copied from it.

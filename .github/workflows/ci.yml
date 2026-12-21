@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint and type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync --locked
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run ty check packages
+
+  test:
+    name: Test (Python ${{ matrix.python }}, pytest ${{ matrix.pytest }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        pytest: ["latest"]
+        include:
+          - { os: ubuntu-latest, python: "3.10", pytest: "7.4.4" }
+          - { os: ubuntu-latest, python: "3.12", pytest: "8.4.2" }
+          - { os: macos-latest, python: "3.13", pytest: "latest" }
+          - { os: windows-latest, python: "3.13", pytest: "latest" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - name: Run the plugin tests
+        shell: bash
+        run: |
+          spec=pytest
+          if [ "${{ matrix.pytest }}" != latest ]; then spec="pytest==${{ matrix.pytest }}"; fi
+          uv run --isolated --no-project --python ${{ matrix.python }} \
+            --with-editable packages/pytest-hopper --with "$spec" \
+            pytest -p pytester packages/pytest-hopper/tests

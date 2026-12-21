@@ -1,0 +1,112 @@
+# Coordination protocol v0
+
+How a pytest-hopper worker and a Hopper coordinator share one build. This is a draft: v0 may change without notice until 0.1.0 ships.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| **Build** | One test configuration run across several workers. All workers of a build must collect the same tests. Different matrix configurations (Python version, OS, dependency set) are different builds. |
+| **Worker** | One pytest process, usually one CI runner. |
+| **Attempt** | A run of the build. Attempt 1 runs every test; a later attempt (a CI re-run) runs only tests that failed or never finished. |
+| **Manifest** | Every selected test, grouped by file, with optional known durations, and a digest of the sorted node IDs. |
+| **Lease** | A time-limited grant of one file to one worker. Heartbeats extend it. |
+
+## Guarantees
+
+1. **No silent gaps.** A build is complete only when every test in the manifest has a recorded outcome. A worker exits 0 only after the coordinator confirms that.
+2. **At-least-once execution.** A file may run more than once when a lease expires (a dead or stalled worker). It never runs zero times.
+3. **First complete report wins.** Once a file is done, later reports for it are acknowledged as duplicates and change nothing.
+4. **Every request is retryable.** Joins, reports and releases are idempotent. Claims carry a client-generated `request` ID; a retried claim returns the original answer.
+5. **Same suite or refusal.** A worker whose manifest digest differs from the build's is refused with `409 manifest_mismatch`.
+
+## Transport
+
+JSON over HTTPS. Every path is under `/v0/builds/{build}/`, with the build ID URL-encoded. Authentication is `Authorization: Bearer <token>` (not enforced by the local coordinator).
+
+Every POST body includes:
+
+```json
+{ "worker": "runner-3", "attempt": 1 }
+```
+
+Errors are `{"error": "<code>", "message": "<what to do>"}` with status 400, 404, 409 or 422. Clients retry on connection errors, 429 and 5xx with exponential backoff, and give up after a deadline (pytest-hopper: 60 s by default), failing the run.
+
+## Operations
+
+### `POST join`
+
+```json
+{ "worker": "w1", "attempt": 1,
+  "manifest": { "digest": "sha256:…", "files": [ { "path": "tests/test_a.py", "tests": [ { "id": "tests/test_a.py::test_x", "duration": 0.42 } ] } ] },
+  "environment": { "python": "3.12.8", "platform": "linux", "pytest": "9.2.0" } }
+```
+
+Creates the build if it does not exist. A higher `attempt` than the build's starts that attempt. Returns:
+
+```json
+{ "build": "…", "attempt": 1, "state": "running", "lease_ttl_ms": 30000, "heartbeat_ms": 5000 }
+```
+
+Errors: `409 manifest_mismatch`, `409 stale_attempt` (the build has moved to a later attempt).
+
+### `POST claim`
+
+```json
+{ "worker": "w1", "attempt": 1, "request": "6f1c…" }
+```
+
+Returns one of:
+
+```json
+{ "kind": "lease", "lease": { "id": "1.7", "files": [ { "path": "tests/test_a.py", "tests": ["…"] } ], "expires_in_ms": 30000 } }
+{ "kind": "wait", "retry_ms": 500 }
+{ "kind": "complete" }
+```
+
+`wait` means other workers hold the remaining files. Keep polling: if one dies, its lease expires and the file is handed out again. Files are handed out longest first, by known duration.
+
+### `POST heartbeat`
+
+```json
+{ "worker": "w1", "attempt": 1, "leases": ["1.7"] }
+```
+
+Returns `{"active": [...], "lost": [...]}`. A lost lease is not fatal: the worker may still finish and report the file.
+
+### `POST report`
+
+```json
+{ "worker": "w1", "attempt": 1, "lease": "1.7", "file": "tests/test_a.py",
+  "results": [ { "id": "tests/test_a.py::test_x", "outcome": "passed", "duration": 0.41 } ] }
+```
+
+`outcome` is one of `passed`, `failed`, `skipped`, `error`, `xfailed`, `xpassed`. The results must name exactly the tests the lease granted for that file, or the coordinator answers `422 incomplete_report`. Returns `{"accepted": true, "duplicate": false}`, or `{"accepted": false, "duplicate": true}` when the file was already done.
+
+A report on an expired lease is accepted if nobody has finished the file yet.
+
+### `POST release`
+
+```json
+{ "worker": "w1", "attempt": 1, "leases": ["1.8"] }
+```
+
+Hands unstarted files back at once, for example when the worker stops on `-x`.
+
+### `GET status`
+
+```json
+{ "build": "…", "attempt": 1, "state": "complete", "workers": 4,
+  "files": { "pending": 0, "leased": 0, "done": 212 },
+  "totals": { "tests": 1834, "passed": 1830, "failed": 1, "skipped": 3, "error": 0, "xfailed": 0, "xpassed": 0, "missing": 0 },
+  "failed": ["tests/test_b.py::test_y"] }
+```
+
+## Worker exit codes (pytest-hopper)
+
+| Code | Meaning |
+|---|---|
+| 0 | Every test this worker ran passed, and the build is complete. |
+| 1 | A test this worker ran failed. |
+| 3 | The coordinator was unreachable, or coverage of the build could not be confirmed. |
+| 4 | The coordinator refused this worker, for example because its collection differs from the build's. |
