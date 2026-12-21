@@ -17,7 +17,7 @@ on:
         options: ["2", "4", "8"]
         default: "4"
       durations:
-        description: "none: no timing data (a new project); fresh: bench/durations/<suite>.json"
+        description: "none: no timing data (a new project); fresh: bench/durations/<suite>.json.gz"
         type: choice
         options: [none, fresh]
         default: none
@@ -72,14 +72,17 @@ jobs:
       - name: Run shard
         env:
           KILL: ${{ matrix.shard == 1 && github.run_attempt == 1 && inputs.kill_after || '0' }}
-          DURATIONS: ${{ inputs.durations == 'fresh' && format('bench/durations/{0}.json', inputs.suite) || '' }}
+          DURATIONS: ${{ inputs.durations }}
           HOPPER_BUILD_ID: ${{ github.repository }}/${{ github.run_id }}/queue
           HOPPER_URL: ${{ matrix.mode == 'queue' && secrets.HOPPER_URL || '' }}
           HOPPER_TOKEN: ${{ matrix.mode == 'queue' && secrets.HOPPER_TOKEN || '' }}
         run: |
           args=(--suite "$SUITE" --mode "$MODE" --shard "$SHARD" --shards "$SHARDS"
                 --suite-dir "$RUNNER_TEMP/suite" --out "$RUNNER_TEMP/out" --kill-after "$KILL")
-          if [ -n "$DURATIONS" ]; then args+=(--durations "$PWD/$DURATIONS"); fi
+          if [ "$DURATIONS" = fresh ]; then
+            gunzip -c "bench/durations/$SUITE.json.gz" > "$RUNNER_TEMP/durations.json"
+            args+=(--durations "$RUNNER_TEMP/durations.json")
+          fi
           python3 bench/run_shard.py "${args[@]}"
       - if: always()
         uses: actions/upload-artifact@v7
