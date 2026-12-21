@@ -10,3 +10,7 @@ All notable changes to pytest-hopper are documented here. The format follows [Ke
 - Queue mode (`--hopper-queue`): runners claim whole test files from a coordinator, with leases, heartbeats, recovery from dead runners, and reruns of only failed tests on a later attempt.
 - Coordination protocol v0 (draft).
 - Queue mode reports how long each worker was blocked on the coordinator, how much of that was waiting for other workers' files, and how many requests it had to resend.
+
+### Changed
+
+- Queue mode sends reports in the background and makes the next claim while the current file's last tests run, so a distant coordinator no longer adds two round trips per file to every worker.

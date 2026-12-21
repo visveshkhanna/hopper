@@ -9,6 +9,12 @@ Fixture lifetimes follow from ``nextitem``: pytest tears down every fixture the
 next item does not share. The runner claims the next file *before* running the
 last test it holds, so session fixtures survive from one file to the next. It
 only passes ``nextitem=None`` when no work is left to claim.
+
+The coordinator may be a few hundred milliseconds away, and a suite can have
+thousands of files, so the test thread never waits on a round trip it can avoid.
+One I/O thread sends reports in the background and makes the next claim while
+the last few tests of the current file run, starting early enough to cover the
+measured claim latency. Requests go out in order on that one thread.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Mapping
+from concurrent import futures
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -29,6 +36,9 @@ from . import manifest as manifest_mod
 from .client import Client, Conflict, HopperError, Unavailable
 
 RETRYABLE = frozenset({"failed", "error"})
+# How long, at most, an interrupted worker spends sending reports for files it
+# already finished before handing the rest back.
+_DRAIN_ON_STOP_S = 10.0
 
 
 @dataclass
@@ -66,6 +76,14 @@ class QueueRunner:
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _stop: threading.Event = field(default_factory=threading.Event)
     _heartbeat_s: float = 5.0
+    _io: futures.ThreadPoolExecutor = field(
+        default_factory=lambda: futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="hopper-io")
+    )
+    _reports: list[futures.Future[None]] = field(default_factory=list)
+    _claim: futures.Future[tuple[dict[str, Any], float]] | None = None
+    # Seconds a claim takes, smoothed; starts from the join round trip.
+    _claim_s: float = 0.5
+    _ran_s: float = 0.0
 
     # -- pytest hooks ------------------------------------------------------
 
@@ -81,8 +99,10 @@ class QueueRunner:
             heartbeat.start()
             try:
                 self._run(session)
+                self._drain()
             finally:
                 self._stop.set()
+                self._shutdown_io()
                 self._release_held()
             self._finish()
         except Unavailable as exc:
@@ -127,7 +147,9 @@ class QueueRunner:
             "platform": sys.platform,
             "pytest": pytest.__version__,
         }
+        start = time.monotonic()
         joined = self.client.join(manifest.to_json(), environment)
+        self._claim_s = time.monotonic() - start
         self._heartbeat_s = max(0.2, joined.get("heartbeat_ms", 5000) / 1000)
 
     def _run(self, session: pytest.Session) -> None:
@@ -135,23 +157,32 @@ class QueueRunner:
         left: dict[tuple[str, str], int] = {}
         complete = False
 
-        def claim(block: bool) -> bool:
+        def start_claim() -> None:
+            if self._claim is None and not complete:
+                self._claim = self._io.submit(self._timed_claim)
+
+        def settle(block: bool) -> None:
+            """Take the answer to the claim in flight (making one if none is), into the queue."""
             nonlocal complete
             while True:
-                start = time.monotonic()
-                answer = self.client.claim()
-                self.blocked_s += time.monotonic() - start
+                start_claim()
+                assert self._claim is not None
+                started = time.monotonic()
+                answer, took = self._claim.result()
+                self.blocked_s += time.monotonic() - started
+                self._claim = None
+                self._claim_s = 0.7 * self._claim_s + 0.3 * took
                 kind = answer.get("kind")
                 if kind == "lease":
                     self._accept(answer["lease"], queue, left)
-                    return True
+                    return
                 if kind == "complete":
                     complete = True
-                    return False
+                    return
                 if kind != "wait":
                     raise HopperError(f"unexpected claim answer {kind!r}")
                 if not block:
-                    return False
+                    return
                 # Other workers still hold files. Wait: if one of them dies its
                 # lease expires and the file comes back to us.
                 pause = answer.get("retry_ms", 500) / 1000
@@ -160,17 +191,28 @@ class QueueRunner:
                 self.waited_s += pause
 
         while True:
-            if not queue and (complete or not claim(block=True)):
-                return
+            self._check_reports()
+            if not queue:
+                if complete:
+                    return
+                settle(block=True)
+                if not queue:
+                    return
             slot = queue.popleft()
-            if not queue and not complete:
-                claim(block=False)
+            if not complete and self._time_left(queue) <= 2 * self._claim_s:
+                start_claim()
+            if not queue and self._claim is not None:
+                # The last test held: learn what comes next before it runs, so
+                # nextitem keeps shared fixtures alive.
+                settle(block=False)
             nextitem = queue[0].item if queue else None
             self._running = slot
+            started = time.monotonic()
             try:
                 slot.item.config.hook.pytest_runtest_protocol(item=slot.item, nextitem=nextitem)
             finally:
                 self._running = None
+            self._ran_s += time.monotonic() - started
             self.ran_tests += 1
             key = (slot.lease, slot.path)
             left[key] -= 1
@@ -184,6 +226,21 @@ class QueueRunner:
                 if session.shouldfail:
                     raise session.Failed(reason)
                 raise session.Interrupted(reason)
+
+    def _time_left(self, queue: deque[_Slot]) -> float:
+        """Estimated seconds until the queue runs dry: recorded durations, else this run's mean."""
+        mean = self._ran_s / self.ran_tests if self.ran_tests else 0.0
+        total = 0.0
+        for slot in queue:
+            total += self.durations.get(slot.item.nodeid, mean)
+            if total > 2 * self._claim_s:
+                break
+        return total
+
+    def _timed_claim(self) -> tuple[dict[str, Any], float]:
+        start = time.monotonic()
+        answer = self.client.claim()
+        return answer, time.monotonic() - start
 
     def _accept(self, lease: dict[str, Any], queue: deque[_Slot], left: dict[tuple[str, str], int]) -> None:
         lease_id = lease["id"]
@@ -208,13 +265,48 @@ class QueueRunner:
             # default so a plugin bug fails the build instead of hiding a test.
             outcome = o.outcome if o and o.outcome else "error"
             results.append({"id": t, "outcome": outcome, "duration": round(o.duration if o else 0.0, 6)})
-        start = time.monotonic()
-        self.client.report(lease, path, results)
-        self.blocked_s += time.monotonic() - start
+        last = not any(k[0] == lease for k in self._lease_tests)
         self.ran_files += 1
-        if not any(k[0] == lease for k in self._lease_tests):
+        self._reports.append(self._io.submit(self._send_report, lease, path, results, last))
+
+    def _send_report(self, lease: str, path: str, results: list[dict[str, Any]], last: bool) -> None:
+        self.client.report(lease, path, results)
+        # Keep heartbeating the lease until the coordinator has the results.
+        if last:
             with self._lock:
                 self._held.discard(lease)
+
+    def _check_reports(self) -> None:
+        """Raise the error of any report that failed; forget the ones that landed."""
+        still = []
+        for f in self._reports:
+            if f.done():
+                f.result()
+            else:
+                still.append(f)
+        self._reports = still
+
+    def _drain(self) -> None:
+        started = time.monotonic()
+        for f in self._reports:
+            f.result()
+        self._reports = []
+        self.blocked_s += time.monotonic() - started
+
+    def _shutdown_io(self) -> None:
+        # On the success path everything is already sent. On an interrupt,
+        # give finished files a moment to be reported, then hand the rest back.
+        # A claim still in flight may yet be granted: wait for it so its lease
+        # is released with the others instead of idling until it expires.
+        inflight = [*self._reports, *([self._claim] if self._claim else [])]
+        futures.wait(inflight, timeout=_DRAIN_ON_STOP_S)
+        self._io.shutdown(wait=False, cancel_futures=True)
+        claim, self._claim = self._claim, None
+        if claim and claim.done() and not claim.cancelled() and claim.exception() is None:
+            answer, _ = claim.result()
+            if answer.get("kind") == "lease":
+                with self._lock:
+                    self._held.add(answer["lease"]["id"])
 
     def _finish(self) -> None:
         status = self.client.status()
