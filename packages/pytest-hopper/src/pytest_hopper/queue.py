@@ -52,6 +52,10 @@ class QueueRunner:
     status: dict[str, Any] | None = None
     ran_tests: int = 0
     ran_files: int = 0
+    # Time the test thread spent blocked on claims and reports, and the part
+    # of it spent waiting for other workers' files when none were free.
+    blocked_s: float = 0.0
+    waited_s: float = 0.0
     # Keyed by lease too: if this worker's lease on a file expires while it
     # runs it and it is granted the same file again, the two runs must not
     # overwrite each other's outcomes.
@@ -134,7 +138,9 @@ class QueueRunner:
         def claim(block: bool) -> bool:
             nonlocal complete
             while True:
+                start = time.monotonic()
                 answer = self.client.claim()
+                self.blocked_s += time.monotonic() - start
                 kind = answer.get("kind")
                 if kind == "lease":
                     self._accept(answer["lease"], queue, left)
@@ -148,7 +154,10 @@ class QueueRunner:
                     return False
                 # Other workers still hold files. Wait: if one of them dies its
                 # lease expires and the file comes back to us.
-                time.sleep(answer.get("retry_ms", 500) / 1000)
+                pause = answer.get("retry_ms", 500) / 1000
+                time.sleep(pause)
+                self.blocked_s += pause
+                self.waited_s += pause
 
         while True:
             if not queue and (complete or not claim(block=True)):
@@ -199,7 +208,9 @@ class QueueRunner:
             # default so a plugin bug fails the build instead of hiding a test.
             outcome = o.outcome if o and o.outcome else "error"
             results.append({"id": t, "outcome": outcome, "duration": round(o.duration if o else 0.0, 6)})
+        start = time.monotonic()
         self.client.report(lease, path, results)
+        self.blocked_s += time.monotonic() - start
         self.ran_files += 1
         if not any(k[0] == lease for k in self._lease_tests):
             with self._lock:
@@ -245,6 +256,8 @@ def summary_lines(runner: QueueRunner) -> list[str]:
         f"hopper: build {s.get('build')} attempt {s.get('attempt')} complete: "
         f"{t.get('tests', 0)} tests accounted for across {s.get('workers', '?')} worker(s)",
         f"hopper: this worker ran {runner.ran_tests} tests in {runner.ran_files} file(s)",
+        f"hopper: blocked {runner.blocked_s:.1f}s on the coordinator ({runner.waited_s:.1f}s of it waiting "
+        f"for other workers' files), {runner.client.retries} request(s) retried",
     ]
     failed = t.get("failed", 0) + t.get("error", 0)
     if failed:

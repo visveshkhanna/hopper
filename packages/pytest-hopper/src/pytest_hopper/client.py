@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from . import __version__
@@ -51,6 +51,8 @@ class Client:
     deadline_s: float = 60.0
     request_timeout_s: float = 15.0
     sleep: Callable[[float], None] = time.sleep
+    # Requests that had to be sent again after a network error, 5xx or 429.
+    retries: int = field(default=0, init=False)
 
     def join(self, manifest: dict[str, Any], environment: dict[str, str]) -> dict[str, Any]:
         return self._post("join", {"manifest": manifest, "environment": environment})
@@ -104,6 +106,7 @@ class Client:
                 raise Unavailable(
                     f"cannot reach the Hopper coordinator at {self.url} ({op}: {last_error}) after {deadline_s:.0f}s"
                 )
+            self.retries += 1
             self.sleep(delay * (0.5 + random.random()))
             delay = min(delay * 2, 5.0)
 
