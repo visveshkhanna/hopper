@@ -39,4 +39,8 @@ pytest --hopper-queue --hopper-url "$HOPPER_URL" --hopper-build "$BUILD_ID"
 - A file is never split across runners, so module and class fixtures behave as in a normal run. Session fixtures are set up once per runner.
 - After a crash a file may run twice: once on the runner that died and again on the runner that took it over. Tests are never skipped to avoid that.
 
+### Test order
+
+Files run longest first, not in collection order, and which files share a runner changes from build to build. A test that only passes when certain files run before or after it will show up. For example, in sympy 1.14.0, `physics/control/tests/test_control_plots.py::test_pole_zero` fails whenever `physics/control/tests/test_lti.py` has already run in the same process, with or without Hopper. Within a file, tests keep their collection order.
+
 See [docs/protocol.md](../../docs/protocol.md) for the coordination protocol.

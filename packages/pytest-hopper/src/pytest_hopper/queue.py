@@ -254,6 +254,12 @@ class QueueRunner:
         start = time.monotonic()
         # Enough work that the claim after this one can start, and finish, before it runs out.
         answer = self.client.claim(want_ms=round(2000 * self._claim_s))
+        if answer.get("kind") == "lease":
+            # Heartbeat it from the moment it is granted: the test thread may
+            # take it only after a long test, and an unheartbeated lease
+            # expires and goes to another worker, which runs the file again.
+            with self._lock:
+                self._held.add(answer["lease"]["id"])
         return answer, time.monotonic() - start
 
     def _accept(self, lease: dict[str, Any], queue: deque[_Slot], left: dict[tuple[str, str], int]) -> None:
@@ -310,18 +316,14 @@ class QueueRunner:
     def _shutdown_io(self) -> None:
         # On the success path everything is already sent. On an interrupt,
         # give finished files a moment to be reported, then hand the rest back.
-        # A claim still in flight may yet be granted: wait for it so its lease
-        # is released with the others instead of idling until it expires.
+        # A claim still in flight may yet be granted: wait for it, so its lease
+        # (held from the moment it is granted) is released with the others
+        # instead of idling until it expires.
         inflight = [*self._reports, *([self._claim] if self._claim else [])]
         futures.wait(inflight, timeout=_DRAIN_ON_STOP_S)
         self._reporter.shutdown(wait=False, cancel_futures=True)
         self._claimer.shutdown(wait=False, cancel_futures=True)
-        claim, self._claim = self._claim, None
-        if claim and claim.done() and not claim.cancelled() and claim.exception() is None:
-            answer, _ = claim.result()
-            if answer.get("kind") == "lease":
-                with self._lock:
-                    self._held.add(answer["lease"]["id"])
+        self._claim = None
 
     def _finish(self) -> None:
         status = self.client.status()
