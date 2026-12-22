@@ -1,8 +1,8 @@
 # The real pytest-split against queue mode on the same pinned public suite, at
 # the same time, on GitHub's runners. See bench/README.md.
 #
-# Manual only: it uses the coordinator's secrets, which must never be available
-# to pull requests.
+# Manual only: it uses a coordinator that serves this repository alone. The jobs
+# sign in with GitHub's OIDC token.
 name: bench
 
 on:
@@ -17,7 +17,7 @@ on:
         options: ["2", "4", "8"]
         default: "4"
       durations:
-        description: "none: no timing data (a new project); fresh: bench/durations/<suite>.json.gz"
+        description: "none: no durations file (the coordinator may know timings from earlier runs); fresh: bench/durations/<suite>.json.gz"
         type: choice
         options: [none, fresh]
         default: none
@@ -50,6 +50,9 @@ jobs:
 
   run:
     needs: plan
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -75,7 +78,6 @@ jobs:
           DURATIONS: ${{ inputs.durations }}
           HOPPER_BUILD_ID: ${{ github.repository }}/${{ github.run_id }}/queue
           HOPPER_URL: ${{ matrix.mode == 'queue' && secrets.HOPPER_URL || '' }}
-          HOPPER_TOKEN: ${{ matrix.mode == 'queue' && secrets.HOPPER_TOKEN || '' }}
         run: |
           args=(--suite "$SUITE" --mode "$MODE" --shard "$SHARD" --shards "$SHARDS"
                 --suite-dir "$RUNNER_TEMP/suite" --out "$RUNNER_TEMP/out" --kill-after "$KILL")
@@ -94,6 +96,10 @@ jobs:
   summarize:
     needs: run
     if: always()
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -109,12 +115,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HOPPER_URL: ${{ secrets.HOPPER_URL }}
-          HOPPER_TOKEN: ${{ secrets.HOPPER_TOKEN }}
           BUILD: ${{ github.repository }}/${{ github.run_id }}/queue@py3.12-linux
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" > jobs.json
           build=$(python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['BUILD'], safe=''))")
-          curl -sf -A hopper-bench -H "Authorization: Bearer $HOPPER_TOKEN" "$HOPPER_URL/v0/builds/$build/status" > status.json || rm -f status.json
+          token=$(curl -sf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$HOPPER_URL" | jq -r .value)
+          curl -sf -A hopper-bench -H "Authorization: Bearer $token" "$HOPPER_URL/v0/builds/$build/status" > status.json || rm -f status.json
       - name: Summarize
         run: |
           python3 bench/summarize.py artifacts --jobs jobs.json --status status.json \

@@ -10,7 +10,7 @@ Runs one pinned public suite two ways at the same time, on separate GitHub runne
 | `summarize.py` | compares wall time, shard balance, job minutes and every test's outcome |
 | `durations/` | recorded timings for `durations: fresh` |
 
-Queue runs need a coordinator: the `HOPPER_URL` and `HOPPER_TOKEN` repository secrets. To measure what a lost runner costs, set `kill_after`, then re-run the failed jobs.
+Queue runs need a coordinator that serves this repository: its address is the `HOPPER_URL` repository secret, and the jobs sign in with GitHub's OIDC token. The coordinator remembers timings, so with `durations: none` only the first run of a suite is really without them. To measure what a lost runner costs, set `kill_after`, then re-run the failed jobs.
 
 Runner speed varies, so one run proves little. Repeat a configuration and compare the modes within each run.
 
