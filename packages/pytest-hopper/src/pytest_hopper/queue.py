@@ -141,10 +141,6 @@ class QueueRunner:
             pytest.exit(f"hopper: {exc}", returncode=3)
         return True
 
-    def pytest_sessionfinish(self, session: pytest.Session) -> None:
-        if self.fixed_message is not None and session.exitstatus == pytest.ExitCode.NO_TESTS_COLLECTED:
-            session.exitstatus = pytest.ExitCode.OK
-
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         slot = self._running
         if slot is None or slot.item.nodeid != report.nodeid:
@@ -172,7 +168,10 @@ class QueueRunner:
     def _join(self, items: list[pytest.Item]) -> None:
         self._items = {item.nodeid: item for item in items}
         self._order = {item.nodeid: i for i, item in enumerate(items)}
-        manifest = manifest_mod.build((item.nodeid for item in items), self.durations)
+        try:
+            manifest = manifest_mod.build((item.nodeid for item in items), self.durations)
+        except ValueError as exc:
+            raise HopperError(str(exc)) from exc
         environment = {
             "python": platform.python_version(),
             "implementation": sys.implementation.name,

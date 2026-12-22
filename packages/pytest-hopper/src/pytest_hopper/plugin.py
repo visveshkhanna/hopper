@@ -74,7 +74,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
     group.addoption(
         "--hopper-shards",
-        default=os.environ.get("HOPPER_SHARDS"),
+        default=os.environ.get("HOPPER_SHARDS") or None,
         help="Number of runners. With --hopper-shard, accept a fixed split over the queue limit. Env: HOPPER_SHARDS.",
     )
     group.addoption(

@@ -73,6 +73,20 @@ def test_empty(pytester: pytest.Pytester, answer: dict[str, Any]) -> None:
     result.stdout.fnmatch_lines(["*fixed share*"])
 
 
+def test_nothing_collected_is_not_an_empty_share(pytester: pytest.Pytester, answer: dict[str, Any]) -> None:
+    answer["files"] = []
+    pytester.path.joinpath("test_a.py").unlink()
+    pytester.path.joinpath("test_b.py").unlink()
+    assert pytester.runpytest(*FIXED).ret == pytest.ExitCode.NO_TESTS_COLLECTED
+
+
+def test_a_test_collected_twice_is_refused(pytester: pytest.Pytester, answer: dict[str, Any]) -> None:
+    result = pytester.runpytest(*FIXED, "--keep-duplicates", "test_a.py", "test_a.py")
+    assert result.ret == 3
+    result.assert_outcomes()
+    result.stdout.fnmatch_lines(["*collected more than once*"])
+
+
 def test_stop(pytester: pytest.Pytester, answer: dict[str, Any]) -> None:
     answer["files"] = [B, {**A, "tests": ["test_a.py::test_other"]}]
     result = pytester.runpytest(*FIXED, "-x")
