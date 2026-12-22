@@ -12,11 +12,17 @@ In queue mode, pytest passes only after the coordinator confirms that every coll
 | 3 | The coordinator was unreachable, or couldn't confirm that every test ran. | Re-run the failed jobs. |
 | 4 | The coordinator refused this runner. | Read the message. Usually this runner collected different tests from the others. |
 
-## Re-running
+## Fixed shares
+
+When the queue allowance runs out, the summary says this runner ran a fixed share. Exit 0 covers only that share, which can be empty. No other runner picks up a dead runner’s work. Require every job to pass and re-run failed jobs to repeat their entire shares.
+
+An unknown mode or invalid assignment stops the runner before any tests run (exit 3). Check the plugin and coordinator versions and retry. For exit 4, also check that the shard count matches across runners and attempts, and that each runner has a distinct number from 1 through that count.
+
+## Re-running a queue
 
 Use GitHub's "Re-run failed jobs". Only the tests that failed or never finished run again. If one runner fails with code 1, the build itself can still be complete: the other runners carry on and pass.
 
-## A runner died
+## A runner died in a queue
 
 After 30 seconds without a sign of life, its files go back in the queue and other runners take them. The file it was in the middle of runs again from the start, so some tests can run twice. A test is never skipped to avoid that.
 

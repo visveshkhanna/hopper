@@ -169,7 +169,8 @@ async function main() {
     childEnv.HOPPER_URL = url
     childEnv.HOPPER_BUILD_ID = `${env.GITHUB_REPOSITORY}/${env.GITHUB_RUN_ID}/${config}`
     childEnv.HOPPER_SHARD = String(shard)
-    console.log(`Hopper: shard ${shard} of ${shards}, sharing the queue of "${config}".`)
+    childEnv.HOPPER_SHARDS = String(shards)
+    console.log(`Hopper: shard ${shard} of ${shards}, requesting the queue for "${config}".`)
   } else {
     console.log(
       `::notice title=Hopper is splitting this run without its queue::GitHub gives ${why} no way to sign in, so ` +

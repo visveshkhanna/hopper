@@ -38,7 +38,7 @@ inputs:
 
 outputs:
   mode:
-    description: "`queue`, or `static` for a pull request that cannot sign in to the coordinator."
+    description: "Requested mode. `queue` includes a fixed split returned by the coordinator. `static` runs locally."
 
 runs:
   using: node24

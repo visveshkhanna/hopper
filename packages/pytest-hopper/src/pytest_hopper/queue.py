@@ -22,6 +22,7 @@ than a round trip come several to a lease.
 from __future__ import annotations
 
 import contextlib
+import os
 import platform
 import statistics
 import sys
@@ -37,6 +38,7 @@ import pytest
 
 from . import manifest as manifest_mod
 from .client import Client, Conflict, HopperError, Unavailable
+from .fixed import fixed_share
 
 RETRYABLE = frozenset({"failed", "error"})
 # How long, at most, an interrupted worker spends sending reports for files it
@@ -65,6 +67,8 @@ class QueueRunner:
     match_by_position: bool = False
     # The CI shard this process runs on. Lets the coordinator refuse a second one.
     shard: str | None = None
+    shards: int | None = None
+    fixed_message: str | None = None
     # The build's name for a test to this worker's, where they differ. The
     # protocol uses the build's names; everything in here uses this worker's.
     renames: dict[str, str] = field(default_factory=dict)
@@ -106,13 +110,19 @@ class QueueRunner:
     # -- pytest hooks ------------------------------------------------------
 
     @pytest.hookimpl(tryfirst=True)
-    def pytest_runtestloop(self, session: pytest.Session) -> bool:
+    def pytest_runtestloop(self, session: pytest.Session) -> bool | None:
         if session.testsfailed and not session.config.option.continue_on_collection_errors:
             raise session.Interrupted(f"{session.testsfailed} error(s) during collection")
         if session.config.option.collectonly:
             return True
         try:
             self._join(session.items)
+            if self.fixed_message is not None:
+                if os.environ.get("HOPPER_LOADED_FILE"):
+                    message = self.fixed_message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                    print(f"::notice title=Hopper is splitting this run without its queue::{message}", flush=True)
+                # Let pytest handle nextitem, fixture teardown and --maxfail.
+                return None
             heartbeat = threading.Thread(target=self._beat, name="hopper-heartbeat", daemon=True)
             heartbeat.start()
             try:
@@ -130,6 +140,10 @@ class QueueRunner:
         except HopperError as exc:
             pytest.exit(f"hopper: {exc}", returncode=3)
         return True
+
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        if self.fixed_message is not None and session.exitstatus == pytest.ExitCode.NO_TESTS_COLLECTED:
+            session.exitstatus = pytest.ExitCode.OK
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         slot = self._running
@@ -158,7 +172,7 @@ class QueueRunner:
     def _join(self, items: list[pytest.Item]) -> None:
         self._items = {item.nodeid: item for item in items}
         self._order = {item.nodeid: i for i, item in enumerate(items)}
-        manifest = manifest_mod.build(self._items, self.durations)
+        manifest = manifest_mod.build((item.nodeid for item in items), self.durations)
         environment = {
             "python": platform.python_version(),
             "implementation": sys.implementation.name,
@@ -167,8 +181,22 @@ class QueueRunner:
         }
         start = time.monotonic()
         joined = self.client.join(
-            manifest.to_json(), environment, match_by_position=self.match_by_position, shard=self.shard
+            manifest.to_json(),
+            environment,
+            match_by_position=self.match_by_position,
+            shard=self.shard,
+            shards=self.shards,
         )
+        if not isinstance(joined, dict) or joined.get("mode", "queue") not in ("queue", "static"):
+            raise HopperError("unexpected join mode; check the coordinator version")
+        if joined.get("mode") == "static":
+            if self.shards is None:
+                raise HopperError("unexpected fixed split; supply --hopper-shard and --hopper-shards")
+            selected, self.fixed_message = fixed_share(joined, self.client, self._items)
+            items[:] = [item for item in items if item.nodeid in selected]
+            return
+        if "files" in joined:
+            raise HopperError("unexpected files in queue answer; check the coordinator version")
         self._claim_s = time.monotonic() - start
         self.renames = joined.get("renames") or {}
         self._build_names = {ours: theirs for theirs, ours in self.renames.items()}
@@ -383,6 +411,9 @@ class QueueRunner:
 
 
 def summary_lines(runner: QueueRunner) -> list[str]:
+    if runner.fixed_message is not None:
+        message = " ".join(runner.fixed_message.splitlines())
+        return [f"hopper: this shard ran a fixed share without the queue. {message}"]
     s = runner.status
     if not s:
         return []

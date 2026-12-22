@@ -6,6 +6,8 @@ All notable changes to pytest-hopper are documented here. The format follows [Ke
 
 ### Added
 
+- Pass `--hopper-shards` or `HOPPER_SHARDS` to accept a fixed share when the queue allowance runs out. The Action does this automatically and shows a notice.
+
 - Static splitting compatible with pytest-split: `--splits`, `--group`, `--splitting-algorithm`, `--store-durations`, `--durations-path` and the `.test_durations` format.
 - Queue mode (`--hopper-queue`): runners claim whole test files from a coordinator, with leases, heartbeats, recovery from dead runners, and reruns of only failed tests on a later attempt.
 - Coordination protocol v0 (draft).

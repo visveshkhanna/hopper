@@ -8,11 +8,11 @@ How a pytest-hopper worker and a Hopper coordinator share one build. This is a d
 |---|---|
 | **Build** | One test configuration run across several workers. All workers of a build must collect the same tests. Different matrix configurations (Python version, OS, dependency set) are different builds. |
 | **Worker** | One pytest process, usually one CI runner. |
-| **Attempt** | A run of the build. Attempt 1 runs every test; a later attempt (a CI re-run) runs only tests that failed or never finished. |
+| **Attempt** | A run of the build. Attempt 1 runs every test; a later attempt retries failed and unfinished tests in a queue, or the whole share of each returning shard in a fixed split. |
 | **Manifest** | Every selected test, grouped by file, with optional known durations, and a digest of the sorted node IDs. |
 | **Lease** | A time-limited grant of one file to one worker. Heartbeats extend it. |
 
-## Guarantees
+## Queue guarantees
 
 1. **No silent gaps.** A build is complete only when every test in the manifest has a recorded outcome. A worker exits 0 only after the coordinator confirms that.
 2. **At-least-once execution.** A file may run more than once when a lease expires (a dead or stalled worker). It never runs zero times.
@@ -44,11 +44,11 @@ Errors are `{"error": "<code>", "message": "<what to do>"}` with status 400, 401
 ```json
 { "worker": "w1", "attempt": 1,
   "manifest": { "digest": "sha256:…", "files": [ { "path": "tests/test_a.py", "tests": [ { "id": "tests/test_a.py::test_x", "duration": 0.42 } ] } ] },
-  "shard": "2",
+  "shard": "2", "shards": 4,
   "environment": { "python": "3.12.8", "platform": "linux", "pytest": "9.2.0" } }
 ```
 
-Creates the build if it does not exist. A higher `attempt` than the build's starts that attempt. Returns:
+Creates the build if it does not exist. A higher `attempt` than the build's starts that attempt. The queue answer is unchanged:
 
 ```json
 { "build": "…", "attempt": 1, "state": "running", "lease_ttl_ms": 30000, "heartbeat_ms": 5000 }
@@ -65,6 +65,23 @@ Errors: `409 manifest_mismatch` (the message and the `extra` and `missing` lists
 ```
 
 Leases, reports and status always use the build's names; the worker translates. The answer depends only on the build's manifest and the request, so a retried join gets the same one.
+
+#### Fixed answer
+
+Sending `shards` advertises support for a fixed answer. Send it only when both values are known whole numbers with `1 <= shard <= shards`. The shard identifier stays a string and the count is a JSON number.
+
+The coordinator chooses once per build on attempt 1. A build first seen at a later attempt always uses the queue. For a capable worker over the monthly queue allowance the coordinator can return:
+
+```json
+{ "build": "…", "attempt": 1, "mode": "static", "reason": "over_limit",
+  "message": "Monthly queue allowance used. Check your plan.",
+  "files": [ { "path": "tests/test_a.py", "tests": ["tests/test_a.py::test_x"] } ],
+  "renames": {} }
+```
+
+The coordinator computes and saves one partition for the build. Together the parts cover the manifest exactly once. A retried join and every later attempt return the same whole part for that shard. A different or missing count or an invalid shard on a fixed build gets `409 shards_mismatch`.
+
+Workers never split this answer locally. Translate the build's names with `renames` as above, validate the entire part, then run it in local collection order. An empty `files` list passes. There are no claims, heartbeats, reports, releases or final confirmation. These operations return `409 static_build`. CI must require every shard to pass.
 
 ### `POST claim`
 
@@ -135,7 +152,7 @@ Hands unstarted files back at once, for example when the worker stops on `-x`.
 
 | Code | Meaning |
 |---|---|
-| 0 | Every test this worker ran passed, and the build is complete. |
+| 0 | Every test this worker ran passed, and the queue is complete. For a fixed split only this shard’s share is confirmed. |
 | 1 | A test this worker ran failed. |
-| 3 | The coordinator was unreachable, or coverage of the build could not be confirmed. |
+| 3 | The coordinator was unreachable, coverage could not be confirmed, or the join mode or fixed assignment was invalid. |
 | 4 | The coordinator refused this worker, for example because its collection differs from the build's. |

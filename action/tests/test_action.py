@@ -81,6 +81,7 @@ class Coordinator(HTTPServer):
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), Handler)
+        self.fixed = False
         self.joins: list[tuple[str, dict[str, Any]]] = []
         self.files: list[dict[str, Any]] = []
         self.released: list[str] = []
@@ -95,6 +96,16 @@ class Coordinator(HTTPServer):
             self.files = [
                 {"path": f["path"], "tests": [t["id"] for t in f["tests"]]} for f in body["manifest"]["files"]
             ]
+            if self.fixed:
+                return {
+                    "build": build,
+                    "attempt": body["attempt"],
+                    "mode": "static",
+                    "reason": "over_limit",
+                    "message": "100% used.\r\n::warning::Check plans.",
+                    "files": self.files[:1],
+                    "renames": {},
+                }
             return {}
         if op == "claim":
             files, self.files = self.files, []
@@ -154,6 +165,7 @@ def test_queue_mode_runs_the_suite_through_the_coordinator(action, coordinator):
     build, joined = coordinator.joins[0]
     assert build.startswith("octo/repo/77/test@py")
     assert joined["shard"] == "2"
+    assert joined["shards"] == 2
     assert (action.tmp / "output").read_text() == "mode=queue\n"
 
 
@@ -268,3 +280,14 @@ def test_cancelling_hands_unfinished_files_back(action, coordinator):
     process.communicate(timeout=15)
     assert process.returncode != 0
     assert coordinator.released == ["1.1"]
+
+
+def test_fixed_notice(action: Action, coordinator: Coordinator) -> None:
+    coordinator.fixed = True
+    result = action.run(url=coordinator.url, env=SIGNED_IN)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert passed(result) == ["test_m0.py::test_a", "test_m0.py::test_b"]
+    assert result.stdout.count("::notice") == 1
+    assert "::100%25 used.%0D%0A::warning::Check plans." in result.stdout
+    assert "\n::warning" not in result.stdout
+    assert (action.tmp / "output").read_text() == "mode=queue\n"

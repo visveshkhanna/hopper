@@ -6,10 +6,12 @@ description: Use queue mode from any CI system, without the GitHub Action.
 Start the same command on every runner, with the same build ID:
 
 ```bash
-pytest --hopper-queue --hopper-url "$HOPPER_URL" --hopper-build "$BUILD_ID" --hopper-shard "$SHARD"
+pytest --hopper-queue --hopper-url "$HOPPER_URL" --hopper-build "$BUILD_ID" --hopper-shard "$SHARD" --hopper-shards "$SHARDS"
 ```
 
 Each runner collects the whole suite once. It then takes test files from the coordinator, longest first, until none are left.
+
+Set `SHARDS` to the total number of runners and run every `SHARD` from 1 through that number. Together these options let the coordinator return a fixed share when the monthly queue allowance runs out. Each runner runs its share in collection order. Require every job to pass.
 
 ## Options
 
@@ -19,8 +21,9 @@ Each runner collects the whole suite once. It then takes test files from the coo
 | `--hopper-url` | `HOPPER_URL` | The coordinator's address. |
 | `--hopper-build` | `HOPPER_BUILD_ID` | The same for every runner of one configuration, and different for each configuration. The Python version and platform are added for you. |
 | `--hopper-shard` | `HOPPER_SHARD` | This runner's number. Set it: without it, running pytest again on a finished build passes without running anything. |
+| `--hopper-shards` | `HOPPER_SHARDS` | Total runners, a positive whole number. With this option, the shard number must be between 1 and the total. |
 | `--hopper-worker` | `HOPPER_WORKER_ID` | This runner's ID. The default is the host name and a random suffix. |
-| `--hopper-attempt` | `HOPPER_ATTEMPT`, `GITHUB_RUN_ATTEMPT` | A higher attempt runs only the tests that failed or never finished. |
+| `--hopper-attempt` | `HOPPER_ATTEMPT`, `GITHUB_RUN_ATTEMPT` | A higher attempt retries failed and unfinished tests in a queue, or the entire fixed share. |
 | `--hopper-timeout` | `HOPPER_TIMEOUT` | How many seconds to retry an unreachable coordinator before failing. The default is 60. |
 | `--hopper-match-by-position` | `HOPPER_MATCH_BY_POSITION=1` | Accept [test names that differ between runners](/docs/failures#names-that-differ-between-runners). |
 

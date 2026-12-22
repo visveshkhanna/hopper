@@ -73,10 +73,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "the same shard, which would otherwise pass without running anything. Env: HOPPER_SHARD.",
     )
     group.addoption(
+        "--hopper-shards",
+        default=os.environ.get("HOPPER_SHARDS"),
+        help="Number of runners. With --hopper-shard, accept a fixed split over the queue limit. Env: HOPPER_SHARDS.",
+    )
+    group.addoption(
         "--hopper-attempt",
         type=int,
         default=int(os.environ.get("HOPPER_ATTEMPT") or os.environ.get("GITHUB_RUN_ATTEMPT") or 1),
-        help="Run attempt. A higher attempt reruns only failed and unfinished tests. Env: HOPPER_ATTEMPT.",
+        help="A higher attempt retries failures and unfinished tests in a queue, or the whole fixed share. "
+        "Env: HOPPER_ATTEMPT.",
     )
     group.addoption(
         "--hopper-timeout",
@@ -102,6 +108,15 @@ def pytest_configure(config: pytest.Config) -> None:
     # The GitHub Action checks this file, to catch a command whose pytest never saw Hopper's options.
     if (opt.hopper_queue or getattr(opt, "splits", None)) and (loaded := os.environ.get("HOPPER_LOADED_FILE")):
         Path(loaded).touch()
+    shards = None
+    if opt.hopper_shards is not None:
+        raw = opt.hopper_shards
+        if not raw.isascii() or not raw.isdecimal() or int(raw) < 1:
+            raise pytest.UsageError("--hopper-shards (HOPPER_SHARDS) must be a positive whole number")
+        shards = int(raw)
+        shard = opt.hopper_shard
+        if shard is not None and not (shard.isascii() and shard.isdecimal() and 1 <= int(shard) <= shards):
+            raise pytest.UsageError(f"--hopper-shard must be a whole number between 1 and --hopper-shards ({shards})")
     if not opt.hopper_queue:
         return
     if getattr(opt, "splits", None):
@@ -131,6 +146,7 @@ def pytest_configure(config: pytest.Config) -> None:
         durations=_load_durations(config),
         match_by_position=opt.hopper_match_by_position,
         shard=opt.hopper_shard or None,
+        shards=shards if opt.hopper_shard else None,
     )
     config.stash[_RUNNER] = runner
     config.pluginmanager.register(runner, "hopper-queue")

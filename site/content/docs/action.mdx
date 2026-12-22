@@ -42,7 +42,7 @@ Keep `fail-fast: false`. Otherwise GitHub cancels the other runners when one tes
 | `name` | Names the test configuration. The default is the job and its matrix values, without the shard. |
 | `working-directory` | Where to run the command. |
 
-The `mode` output is `queue` or `static`.
+The `mode` output tells you what the Action requested. It stays `queue` when the coordinator returns a fixed split because the monthly allowance ran out. The Action passes `HOPPER_SHARD` and `HOPPER_SHARDS` to pytest and shows a notice for a fixed answer. Require all jobs from 1 through `shards` to pass. The output is `static` for a local split without the service.
 
 ## Pull requests from forks
 

@@ -7,18 +7,22 @@ In queue mode, each runner sends:
 
 - the names and file paths of your tests, including parameter values in the names
 - each test's outcome and how long it took
-- the build ID, shard, attempt and runner ID. By default the runner ID contains the host name
+- the build ID, shard, shard count when supplied, attempt and runner ID. By default the runner ID contains the host name
 - the versions of Python and pytest, and the platform
 
 On GitHub Actions it also sends GitHub's signed token, which names the repository, branch, commit and workflow.
 
 It never sends your source code, your secrets, or what your tests print. Failure messages stay in the job's log.
 
-Static splitting sends nothing.
+A fixed split from the coordinator still sends the initial collection and any recorded timings. It sends no test results. Local static splitting sends nothing.
+
+## Plans and payments
+
+Hopper will record the GitHub owner, repository and whether each build counted toward the allowance. For a paid plan it will also record the subscription status and the buyer’s GitHub login and ID. Dodo Payments holds the payment details. Hopper does not receive them.
 
 ## How long it's kept
 
-The hosted coordinator deletes builds and timings after 90 days.
+The hosted coordinator deletes queue results and timings after 90 days.
 
 ## Check for yourself
 

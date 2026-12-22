@@ -69,12 +69,15 @@ class Client:
         *,
         match_by_position: bool = False,
         shard: str | None = None,
+        shards: int | None = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"manifest": manifest, "environment": environment}
         if match_by_position:
             body["match_by_position"] = True
         if shard:
             body["shard"] = shard
+            if type(shards) is int and shard.isascii() and shard.isdecimal() and 1 <= int(shard) <= shards:
+                body["shards"] = shards
         # The manifest can be several MB, so give it time to upload.
         return self._post("join", body, first_timeout_s=self.max_timeout_s)
 
