@@ -1,0 +1,74 @@
+# The Action from this checkout, on GitHub's runners, against a coordinator that
+# serves this repository alone. A pull request from a fork gets the static split.
+name: action
+
+on:
+  push:
+    branches: [main]
+    paths: [action.yml, "action/**", "packages/pytest-hopper/src/**", .github/workflows/action.yml]
+  pull_request:
+    paths: [action.yml, "action/**", "packages/pytest-hopper/src/**", .github/workflows/action.yml]
+  workflow_dispatch:
+    inputs:
+      fail_first:
+        description: Fail one test on the first attempt, to try "Re-run failed jobs"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  example:
+    name: Example (${{ matrix.install }}, shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both use the same Python, so only the build ID keeps their queues apart.
+        install: [pip, uv]
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - if: matrix.install == 'uv'
+        uses: astral-sh/setup-uv@v10.4.2
+      - if: matrix.install == 'pip'
+        run: python -m pip install pytest
+      - uses: ./
+        env:
+          FAIL_FIRST: ${{ inputs.fail_first }}
+        with:
+          run: ${{ matrix.install == 'uv' && 'uv run --no-project --python 3.13 --with pytest' || '' }} pytest --junitxml "$RUNNER_TEMP/junit.xml"
+          shard: ${{ matrix.shard }}
+          shards: 3
+          url: ${{ secrets.HOPPER_URL }}
+          working-directory: action/example
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: example-${{ matrix.install }}-${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/junit.xml
+
+  verify:
+    name: Every test ran once per configuration
+    needs: example
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: example-*
+          path: runs
+      - run: python3 action/check_example.py runs

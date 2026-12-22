@@ -9,6 +9,7 @@ Hopper splits a pytest suite across CI runners. Static mode is a drop-in for pyt
 | Path | What it does |
 |---|---|
 | `packages/pytest-hopper` | the published PyPI package: options, static splitting, durations file, queue-mode run loop, protocol client |
+| `action.yml`, `action` | the GitHub Action: picks queue or static mode, and runs the user's command with the plugin on `PYTHONPATH` |
 | `docs/protocol.md` | the coordination protocol, the contract between the plugin and any coordinator |
 | `docs/adr` | architecture decisions; read 0002 before touching queue mode |
 | `bench` | pytest-split against queue mode on pinned public suites, run by the manual `bench` workflow |
@@ -23,7 +24,7 @@ uv sync                 # install the workspace
 uv run pytest           # plugin tests
 uv run ruff check .     # lint
 uv run ruff format .    # format
-uv run ty check packages   # type check
+uv run ty check packages action   # type check
 ```
 
 Run all four before every commit.

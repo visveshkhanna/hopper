@@ -25,7 +25,21 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff format --check .
       - run: uv run ruff check .
-      - run: uv run ty check packages
+      - run: uv run ty check packages action
+
+  action:
+    name: Test the Action (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      - run: uv run pytest action/tests
 
   test:
     name: Test (Python ${{ matrix.python }}, pytest ${{ matrix.pytest }}, ${{ matrix.os }})

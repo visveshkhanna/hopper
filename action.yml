@@ -1,0 +1,45 @@
+name: Hopper for pytest
+description: Share a pytest suite between CI runners so they all finish together, and never pass with tests missing.
+author: Visvesh Khanna
+branding:
+  icon: shuffle
+  color: orange
+
+inputs:
+  run:
+    description: The command that runs pytest, such as `pytest` or `uv run pytest tests`. It should call pytest once.
+    required: true
+  shard:
+    description: This runner's number, from 1 to `shards`. Usually a matrix value.
+    required: true
+  shards:
+    description: How many runners share the suite.
+    required: true
+  url:
+    description: The Hopper coordinator's address. Defaults to the HOPPER_URL environment variable.
+    required: false
+  name:
+    description: >-
+      Names the test configuration. Runners with the same name share one suite. By default it is the job and its
+      matrix values, leaving out the shard.
+    required: false
+  working-directory:
+    description: Where to run the command.
+    required: false
+  # Filled in by GitHub. Not meant to be set.
+  matrix:
+    description: Internal.
+    required: false
+    default: ${{ toJSON(matrix) }}
+  job-total:
+    description: Internal.
+    required: false
+    default: ${{ strategy.job-total }}
+
+outputs:
+  mode:
+    description: "`queue`, or `static` for a pull request that cannot sign in to the coordinator."
+
+runs:
+  using: node24
+  main: action/main.mjs

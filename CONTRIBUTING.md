@@ -18,7 +18,7 @@ uv run pytest
 ```bash
 uv run ruff format .
 uv run ruff check .
-uv run ty check packages
+uv run ty check packages action
 uv run pytest
 ```
 
