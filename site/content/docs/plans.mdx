@@ -1,0 +1,18 @@
+---
+title: Plans and limits
+description: Count queue builds across repositories and see what happens when the allowance runs out.
+---
+
+One build is one test configuration in one workflow run. If a push runs your suite on five Python versions, it uses five builds, even if each version has four runners. Re-runs are free. The monthly allowance belongs to the GitHub owner and is shared by its repositories.
+
+Public repositories are free under fair use. There’s no charge per person and no limit on runners. [Static splitting](/docs/static) without the service is free and unlimited.
+
+## When the allowance runs out
+
+On Free and Team, new builds still run every test. The coordinator gives each runner a fixed share when it joins. The [Action](/docs/action) supplies the shard number and total automatically. If you [run pytest yourself](/docs/queue), set both `--hopper-shard` and `--hopper-shards`.
+
+The split stays the same for the life of the build. Each runner reports only its own result. Require every job to pass, since a missing runner’s tests stay on that runner. Re-running a failed job repeats its whole share. A build that first reaches Hopper on a re-run always uses the queue.
+
+On Scale, the queue keeps running and extra builds are billed in groups of 1,000.
+
+[See the allowances and estimate your monthly cost](/pricing). Paid plans aren’t on sale yet. Prices may change before they are.

@@ -12,6 +12,7 @@ export function baseOptions(): BaseLayoutProps {
         </span>
       ),
     },
+    links: [{ text: 'Pricing', url: '/pricing' }],
     githubUrl: repository,
     themeSwitch: { enabled: false },
   }

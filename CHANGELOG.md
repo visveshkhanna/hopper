@@ -6,6 +6,7 @@ All notable changes to pytest-hopper are documented here. The format follows [Ke
 
 ### Added
 
+- Estimate monthly queue builds and plan costs on the pricing page.
 - Pass `--hopper-shards` or `HOPPER_SHARDS` to accept a fixed share when the queue allowance runs out. The Action does this automatically and shows a notice.
 
 - Static splitting compatible with pytest-split: `--splits`, `--group`, `--splitting-algorithm`, `--store-durations`, `--durations-path` and the `.test_durations` format.
