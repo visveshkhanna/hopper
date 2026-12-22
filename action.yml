@@ -3,7 +3,7 @@ description: Share a pytest suite between CI runners so they all finish together
 author: Visvesh Khanna
 branding:
   icon: shuffle
-  color: orange
+  color: blue
 
 inputs:
   run:
