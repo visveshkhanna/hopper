@@ -12,6 +12,8 @@ All notable changes to pytest-hopper are documented here. The format follows [Ke
 - Queue mode reports how long each worker was blocked on the coordinator, how much of that was waiting for other workers' files, and how many requests it had to resend.
 - `--hopper-match-by-position`: accept a runner whose parametrized test names differ from the build's, such as a computed float whose last digit depends on the CPU, by matching them by position. Off by default.
 - Queue mode signs in with GitHub's OIDC token when the job has `permissions: id-token: write`, so no secret needs setting up. `HOPPER_TOKEN` still works and takes priority.
+- A GitHub Action that runs a pytest command as one shard of a suite. It uses the queue, or a static split for pull requests that GitHub gives no way to sign in (forks and Dependabot).
+- `--hopper-shard`: the coordinator refuses a second pytest run on the same shard. Before, running pytest again after a failure found the build finished, ran nothing and passed.
 
 ### Changed
 
@@ -22,4 +24,6 @@ All notable changes to pytest-hopper are documented here. The format follows [Ke
 
 ### Fixed
 
+- Queue mode with pytest-xdist (`-n`) stops with an explanation. Before, it ran no tests.
+- Two runners whose machines share a host name and process ID no longer get the same worker ID.
 - A lease claimed ahead of time is heartbeated from the moment it is granted. Before, it was heartbeated only once the current file's last test began, so a long test in between let it expire and another runner ran the same file again.

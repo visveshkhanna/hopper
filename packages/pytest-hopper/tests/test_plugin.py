@@ -61,6 +61,14 @@ def test_queue_mode_refuses_static_split_options(suite):
     assert result.ret == pytest.ExitCode.USAGE_ERROR
 
 
+def test_queue_mode_refuses_xdist(suite):
+    pytest.importorskip("xdist")
+    args = ("--hopper-queue", "--hopper-url", "http://x", "--hopper-build", "b")
+    result = suite.runpytest_subprocess(*args, "-n", "2")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*does not work with pytest-xdist*"])
+
+
 def test_unreachable_coordinator_fails_instead_of_passing(suite):
     result = suite.runpytest_subprocess(
         "--hopper-queue", "--hopper-url", "http://127.0.0.1:9", "--hopper-build", "b", "--hopper-timeout", "1"

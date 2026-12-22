@@ -44,6 +44,7 @@ Errors are `{"error": "<code>", "message": "<what to do>"}` with status 400, 401
 ```json
 { "worker": "w1", "attempt": 1,
   "manifest": { "digest": "sha256:…", "files": [ { "path": "tests/test_a.py", "tests": [ { "id": "tests/test_a.py::test_x", "duration": 0.42 } ] } ] },
+  "shard": "2",
   "environment": { "python": "3.12.8", "platform": "linux", "pytest": "9.2.0" } }
 ```
 
@@ -53,7 +54,9 @@ Creates the build if it does not exist. A higher `attempt` than the build's star
 { "build": "…", "attempt": 1, "state": "running", "lease_ttl_ms": 30000, "heartbeat_ms": 5000 }
 ```
 
-Errors: `409 manifest_mismatch` (the message and the `extra` and `missing` lists give examples of the tests that differ, and `only_parameters_differ` says whether matching by position would accept the worker), `409 stale_attempt` (the build has moved to a later attempt).
+`shard` is optional and names the CI shard the worker runs on. Each shard has one worker per attempt: a second one gets `409 shard_taken`. Without this, running pytest again on a finished build would find nothing left to do and pass, even if the first run had failures; and two configurations sharing a build ID by mistake would each run only part of the suite. A retried join from the same worker is accepted.
+
+Errors: `409 manifest_mismatch` (the message and the `extra` and `missing` lists give examples of the tests that differ, and `only_parameters_differ` says whether matching by position would accept the worker), `409 stale_attempt` (the build has moved to a later attempt), `409 shard_taken` (another worker of this attempt runs on that shard).
 
 **Matching by position.** With `"match_by_position": true` in the request, a worker whose digest differs is accepted if every difference is in the parameters of a test's name (the part in brackets). The files must be the same. In a file whose names are not all equal, the tests must line up in manifest order, so each file's `tests` are sent in collection order: each pair is either equal, or two names of the same function that the other side does not have. The answer then maps the build's name to the worker's for every test that differs:
 

@@ -15,7 +15,12 @@ members = ["packages/pytest-hopper"]
 pytest-hopper = { workspace = true }
 
 [dependency-groups]
-dev = ["pytest>=9.2", "ruff>=0.17.8", "ty>=1.5.0"]
+dev = [
+    "pytest>=9.2",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+]
 
 [tool.ruff]
 line-length = 120
@@ -28,7 +33,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT"]
 known-first-party = ["pytest_hopper"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/pytest-hopper/tests"]
+testpaths = ["packages/pytest-hopper/tests", "action/tests"]
 addopts = ["-p", "pytester", "--strict-markers"]
 
 [tool.ty.environment]

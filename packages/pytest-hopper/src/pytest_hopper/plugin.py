@@ -6,6 +6,7 @@ import importlib.util
 import os
 import socket
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -62,7 +63,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         "--hopper-worker",
         default=os.environ.get("HOPPER_WORKER_ID"),
-        help="This runner's ID, unique within the build (default: host and process ID). Env: HOPPER_WORKER_ID.",
+        help="This pytest process's ID, unique within the build (default: host name and a random suffix). "
+        "Env: HOPPER_WORKER_ID.",
+    )
+    group.addoption(
+        "--hopper-shard",
+        default=os.environ.get("HOPPER_SHARD"),
+        help="Which CI shard this is, such as its matrix number. The coordinator refuses a second pytest run on "
+        "the same shard, which would otherwise pass without running anything. Env: HOPPER_SHARD.",
     )
     group.addoption(
         "--hopper-attempt",
@@ -91,10 +99,15 @@ def pytest_configure(config: pytest.Config) -> None:
     opt = config.option
     if getattr(opt, "store_durations", False) and not config.pluginmanager.has_plugin("pytest_split"):
         config.pluginmanager.register(_DurationRecorder(Path(opt.durations_path)), "hopper-durations")
+    # The GitHub Action checks this file, to catch a command whose pytest never saw Hopper's options.
+    if (opt.hopper_queue or getattr(opt, "splits", None)) and (loaded := os.environ.get("HOPPER_LOADED_FILE")):
+        Path(loaded).touch()
     if not opt.hopper_queue:
         return
     if getattr(opt, "splits", None):
         raise pytest.UsageError("--hopper-queue replaces --splits/--group; pass one or the other")
+    if getattr(opt, "numprocesses", None) or getattr(opt, "tx", None) or getattr(opt, "dist", "no") != "no":
+        raise pytest.UsageError("--hopper-queue does not work with pytest-xdist yet; remove -n/--dist or pass -n0")
     if not opt.hopper_url:
         raise pytest.UsageError("--hopper-queue needs a coordinator: pass --hopper-url or set HOPPER_URL")
     build = opt.hopper_build or _github_build()
@@ -103,7 +116,8 @@ def pytest_configure(config: pytest.Config) -> None:
     # Two Python versions of a matrix can collect identical suites. Keep their
     # queues apart so each one runs every test, not half of them.
     build = f"{build}@py{sys.version_info.major}.{sys.version_info.minor}-{sys.platform}"
-    worker = opt.hopper_worker or f"{socket.gethostname()}-{os.getpid()}"
+    # Random, since CI machines started from one image can share a host name and process IDs.
+    worker = opt.hopper_worker or f"{socket.gethostname()}-{uuid.uuid4().hex[:8]}"
     client = Client(
         url=opt.hopper_url,
         build=build,
@@ -113,7 +127,10 @@ def pytest_configure(config: pytest.Config) -> None:
         deadline_s=opt.hopper_timeout,
     )
     runner = QueueRunner(
-        client=client, durations=_load_durations(config), match_by_position=opt.hopper_match_by_position
+        client=client,
+        durations=_load_durations(config),
+        match_by_position=opt.hopper_match_by_position,
+        shard=opt.hopper_shard or None,
     )
     config.stash[_RUNNER] = runner
     config.pluginmanager.register(runner, "hopper-queue")

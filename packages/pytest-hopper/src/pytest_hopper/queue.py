@@ -63,6 +63,8 @@ class QueueRunner:
     client: Client
     durations: Mapping[str, float]
     match_by_position: bool = False
+    # The CI shard this process runs on. Lets the coordinator refuse a second one.
+    shard: str | None = None
     # The build's name for a test to this worker's, where they differ. The
     # protocol uses the build's names; everything in here uses this worker's.
     renames: dict[str, str] = field(default_factory=dict)
@@ -164,7 +166,9 @@ class QueueRunner:
             "pytest": pytest.__version__,
         }
         start = time.monotonic()
-        joined = self.client.join(manifest.to_json(), environment, match_by_position=self.match_by_position)
+        joined = self.client.join(
+            manifest.to_json(), environment, match_by_position=self.match_by_position, shard=self.shard
+        )
         self._claim_s = time.monotonic() - start
         self.renames = joined.get("renames") or {}
         self._build_names = {ours: theirs for theirs, ours in self.renames.items()}

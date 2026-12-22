@@ -28,7 +28,8 @@ pytest --hopper-queue --hopper-url "$HOPPER_URL" --hopper-build "$BUILD_ID"
 | `--hopper-queue` | `HOPPER_QUEUE=1` | Turn queue mode on. |
 | `--hopper-url` | `HOPPER_URL` | Coordinator URL. |
 | `--hopper-build` | `HOPPER_BUILD_ID` | Shared by every runner of one test configuration. Must differ between matrix configurations. The Python version and platform are appended automatically. |
-| `--hopper-worker` | `HOPPER_WORKER_ID` | This runner's ID. Defaults to host name and process ID. |
+| `--hopper-worker` | `HOPPER_WORKER_ID` | This runner's ID. Defaults to the host name and a random suffix. |
+| `--hopper-shard` | `HOPPER_SHARD` | Which CI shard this is, such as its matrix number. A second pytest run on the same shard and attempt is refused. Set it: without it, running pytest again on a finished build passes without running anything. |
 | `--hopper-attempt` | `HOPPER_ATTEMPT`, `GITHUB_RUN_ATTEMPT` | A higher attempt reruns only the tests that failed or never finished. |
 | `--hopper-timeout` | `HOPPER_TIMEOUT` | Seconds to retry an unreachable coordinator before failing (default 60). |
 | `--hopper-match-by-position` | `HOPPER_MATCH_BY_POSITION=1` | Accept parametrized names that differ between runners. See [Names that differ between runners](#names-that-differ-between-runners). |
@@ -43,7 +44,7 @@ permissions:
   id-token: write
 ```
 
-pytest-hopper then asks GitHub for a short-lived signed token and renews it during the run. The coordinator sees the repository's name and ID, not your code or secrets. GitHub does not give this permission to pull requests from forks, so those runs cannot use queue mode yet.
+pytest-hopper then asks GitHub for a short-lived signed token and renews it during the run. The coordinator sees the repository's name and ID, not your code or secrets. GitHub does not give this permission to pull requests from forks, so those runs cannot use queue mode. The [GitHub Action](../../README.md#github-actions) splits them statically instead.
 
 For a coordinator that uses a shared token instead, set `HOPPER_TOKEN`. It takes priority.
 
@@ -53,6 +54,8 @@ For a coordinator that uses a shared token instead, set `HOPPER_TOKEN`. It takes
 - A runner whose collection differs from the others' is refused (exit code 4) rather than running a different suite.
 - A file is never split across runners, so module and class fixtures behave as in a normal run. Session fixtures are set up once per runner.
 - After a crash a file may run twice: once on the runner that died and again on the runner that took it over. Tests are never skipped to avoid that.
+
+pytest-xdist does not work with queue mode yet; `-n` is refused.
 
 ### Test order
 

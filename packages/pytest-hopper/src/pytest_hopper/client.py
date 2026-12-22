@@ -63,11 +63,18 @@ class Client:
     latencies: list[float] = field(default_factory=list, init=False)
 
     def join(
-        self, manifest: dict[str, Any], environment: dict[str, str], *, match_by_position: bool = False
+        self,
+        manifest: dict[str, Any],
+        environment: dict[str, str],
+        *,
+        match_by_position: bool = False,
+        shard: str | None = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"manifest": manifest, "environment": environment}
         if match_by_position:
             body["match_by_position"] = True
+        if shard:
+            body["shard"] = shard
         # The manifest can be several MB, so give it time to upload.
         return self._post("join", body, first_timeout_s=self.max_timeout_s)
 
