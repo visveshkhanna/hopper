@@ -61,6 +61,10 @@ class _Outcome:
 class QueueRunner:
     client: Client
     durations: Mapping[str, float]
+    match_by_position: bool = False
+    # The build's name for a test to this worker's, where they differ. The
+    # protocol uses the build's names; everything in here uses this worker's.
+    renames: dict[str, str] = field(default_factory=dict)
     status: dict[str, Any] | None = None
     ran_tests: int = 0
     ran_files: int = 0
@@ -155,8 +159,10 @@ class QueueRunner:
             "pytest": pytest.__version__,
         }
         start = time.monotonic()
-        joined = self.client.join(manifest.to_json(), environment)
+        joined = self.client.join(manifest.to_json(), environment, match_by_position=self.match_by_position)
         self._claim_s = time.monotonic() - start
+        self.renames = joined.get("renames") or {}
+        self._build_names = {ours: theirs for theirs, ours in self.renames.items()}
         self._heartbeat_s = max(0.2, joined.get("heartbeat_ms", 5000) / 1000)
 
     def _run(self, session: pytest.Session) -> None:
@@ -267,7 +273,7 @@ class QueueRunner:
         with self._lock:
             self._held.add(lease_id)
         for f in lease["files"]:
-            tests = sorted(f["tests"], key=lambda t: self._order.get(t, -1))
+            tests = sorted((self.renames.get(t, t) for t in f["tests"]), key=lambda t: self._order.get(t, -1))
             unknown = [t for t in tests if t not in self._items]
             if unknown:
                 raise HopperError(f"coordinator assigned tests this worker did not collect: {unknown[:3]}")
@@ -284,7 +290,9 @@ class QueueRunner:
             # Every test that ran has an outcome; "error" is only a safe
             # default so a plugin bug fails the build instead of hiding a test.
             outcome = o.outcome if o and o.outcome else "error"
-            results.append({"id": t, "outcome": outcome, "duration": round(o.duration if o else 0.0, 6)})
+            results.append(
+                {"id": self._build_names.get(t, t), "outcome": outcome, "duration": round(o.duration if o else 0.0, 6)}
+            )
         last = not any(k[0] == lease for k in self._lease_tests)
         self.ran_files += 1
         self._reports.append(self._reporter.submit(self._send_report, lease, path, results, last))
@@ -368,6 +376,12 @@ def summary_lines(runner: QueueRunner) -> list[str]:
         f"hopper: blocked {runner.blocked_s:.1f}s on the coordinator ({runner.waited_s:.1f}s of it waiting "
         f"for other workers' files), {runner.client.retries} request(s) retried",
     ]
+    if runner.renames:
+        theirs, ours = next(iter(runner.renames.items()))
+        lines.append(
+            f"hopper: {len(runner.renames)} test(s) have other names here than in the build, "
+            f"matched by position (such as {ours} for {theirs})"
+        )
     failed = t.get("failed", 0) + t.get("error", 0)
     if failed:
         lines.append(f"hopper: {failed} test(s) failed or errored across the build")

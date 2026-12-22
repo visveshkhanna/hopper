@@ -12,7 +12,7 @@ The brief names two risks for queue mode: order-dependent tests and session-scop
 
 **One pytest session per worker.** Each worker collects the full suite once and replaces pytest's run loop. It claims the next file before running the last test it holds, so pytest's `nextitem` keeps session fixtures alive between files. Session fixtures are set up once per worker, not once per file. The end-to-end suite checks this.
 
-**No round trip on the test thread.** A coordinator a few hundred milliseconds away, two requests per file and hundreds of files cost a worker minutes (about 110 s per worker on sympy from GitHub runners). Reports go out on a single background I/O thread, and the next claim starts once the estimated time left in the held files falls under twice the measured claim latency. A lease stays in the heartbeat set until its report is acknowledged, so a slow report never lets the lease expire.
+**No round trip on the test thread.** A coordinator a few hundred milliseconds away, two requests per file and hundreds of files cost a worker minutes (about 110 s per worker on sympy from GitHub runners). Reports go out on background threads, and the next claim starts once the estimated time left in the held files falls under twice the measured claim latency. A lease stays in the heartbeat set until its report is acknowledged, so a slow report never lets the lease expire.
 
 **At-least-once, never zero.** Exactly-once is impossible when a worker can die after running a test and before reporting it. The ledger therefore guarantees:
 

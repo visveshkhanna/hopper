@@ -75,6 +75,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=float(os.environ.get("HOPPER_TIMEOUT") or 60),
         help="Seconds to keep retrying an unreachable coordinator before failing the run (default 60).",
     )
+    group.addoption(
+        "--hopper-match-by-position",
+        action="store_true",
+        default=_env_flag("HOPPER_MATCH_BY_POSITION"),
+        help="Accept test names whose parameters differ between runners, such as a computed float, by matching "
+        "them by position. Only safe if every runner collects them in the same order. "
+        "Env: HOPPER_MATCH_BY_POSITION=1.",
+    )
 
 
 @pytest.hookimpl(trylast=True)
@@ -103,7 +111,9 @@ def pytest_configure(config: pytest.Config) -> None:
         token=os.environ.get("HOPPER_TOKEN"),
         deadline_s=opt.hopper_timeout,
     )
-    runner = QueueRunner(client=client, durations=_load_durations(config))
+    runner = QueueRunner(
+        client=client, durations=_load_durations(config), match_by_position=opt.hopper_match_by_position
+    )
     config.stash[_RUNNER] = runner
     config.pluginmanager.register(runner, "hopper-queue")
 

@@ -31,6 +31,7 @@ pytest --hopper-queue --hopper-url "$HOPPER_URL" --hopper-build "$BUILD_ID"
 | `--hopper-worker` | `HOPPER_WORKER_ID` | This runner's ID. Defaults to host name and process ID. |
 | `--hopper-attempt` | `HOPPER_ATTEMPT`, `GITHUB_RUN_ATTEMPT` | A higher attempt reruns only the tests that failed or never finished. |
 | `--hopper-timeout` | `HOPPER_TIMEOUT` | Seconds to retry an unreachable coordinator before failing (default 60). |
+| `--hopper-match-by-position` | `HOPPER_MATCH_BY_POSITION=1` | Accept parametrized names that differ between runners. See [Names that differ between runners](#names-that-differ-between-runners). |
 
 ### Guarantees
 
@@ -42,5 +43,13 @@ pytest --hopper-queue --hopper-url "$HOPPER_URL" --hopper-build "$BUILD_ID"
 ### Test order
 
 Files run longest first, not in collection order, and which files share a runner changes from build to build. A test that only passes when certain files run before or after it will show up. For example, in sympy 1.14.0, `physics/control/tests/test_control_plots.py::test_pole_zero` fails whenever `physics/control/tests/test_lti.py` has already run in the same process, with or without Hopper. Within a file, tests keep their collection order.
+
+### Names that differ between runners
+
+pytest puts parameter values in test names, and a computed value can differ between machines. In scikit-learn 1.10.0, one runner collects `test_lml_gradient[…316.2277660168379…]` and another `test_lml_gradient[…316.22776601683796…]`. By default the second runner is refused, because Hopper cannot tell that these are the same test.
+
+The best fix is to give the parameters fixed names with pytest's `ids=`. If you cannot, pass `--hopper-match-by-position` on every runner. Names that are equal still match each other. The names left over in a file are matched by position, and only if the whole file lines up: the same number of tests, in the same order, with each pair belonging to the same test function. Anything else is still refused.
+
+Do not use it if parameter values are random, or if their order changes from run to run (iterating over a set, for example). When every name in a file differs, Hopper cannot see that the order changed. It could then match a test to the wrong one, and a test could go unrun without the build failing.
 
 See [docs/protocol.md](../../docs/protocol.md) for the coordination protocol.

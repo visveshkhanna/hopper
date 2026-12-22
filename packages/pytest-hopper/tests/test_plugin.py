@@ -75,3 +75,38 @@ def test_collect_only_does_not_contact_the_coordinator(suite):
         "--collect-only", "-q", "--hopper-queue", "--hopper-url", "http://127.0.0.1:9", "--hopper-build", "b"
     )
     assert result.ret == pytest.ExitCode.OK
+
+
+def test_matching_by_position_runs_and_reports_under_the_build_s_names(pytester, monkeypatch):
+    pytester.makepyfile(
+        test_m="import pytest\n@pytest.mark.parametrize('x', ['0.31', '1'])\ndef test_a(x): assert x == '1'\n"
+    )
+    # The build was created by a runner that spells the first name differently.
+    theirs = ["test_m.py::test_a[0.30]", "test_m.py::test_a[1]"]
+    sent = {}
+    claims = iter(
+        [
+            {"kind": "lease", "lease": {"id": "1.1", "files": [{"path": "test_m.py", "tests": theirs}]}},
+            {"kind": "complete"},
+        ]
+    )
+
+    def request(self, method, op, body, deadline_s):
+        sent[op] = body
+        return {
+            "join": lambda: {"renames": {theirs[0]: "test_m.py::test_a[0.31]"}},
+            "claim": lambda: next(claims),
+            "status": lambda: {"state": "complete", "totals": {"tests": 2, "missing": 0}},
+        }.get(op, dict)()
+
+    monkeypatch.setattr("pytest_hopper.client.Client._request", request)
+    args = ("--hopper-queue", "--hopper-url", "http://x", "--hopper-build", "b", "--hopper-match-by-position")
+    result = pytester.runpytest_inprocess(*args)
+
+    result.assert_outcomes(passed=1, failed=1)
+    assert sent["join"]["match_by_position"] is True
+    assert [(r["id"], r["outcome"]) for r in sent["report"]["results"]] == [
+        (theirs[0], "failed"),
+        (theirs[1], "passed"),
+    ]
+    result.stdout.fnmatch_lines(["*1 test(s) have other names here*test_a?0.31? for test_m.py::test_a?0.30?)"])

@@ -54,8 +54,13 @@ class Client:
     # Requests that had to be sent again after a network error, 5xx or 429.
     retries: int = field(default=0, init=False)
 
-    def join(self, manifest: dict[str, Any], environment: dict[str, str]) -> dict[str, Any]:
-        return self._post("join", {"manifest": manifest, "environment": environment})
+    def join(
+        self, manifest: dict[str, Any], environment: dict[str, str], *, match_by_position: bool = False
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"manifest": manifest, "environment": environment}
+        if match_by_position:
+            body["match_by_position"] = True
+        return self._post("join", body)
 
     def claim(self, want_ms: int = 0) -> dict[str, Any]:
         """Claim work. ``want_ms`` asks for at least that much estimated work, as several files if need be."""

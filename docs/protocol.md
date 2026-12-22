@@ -18,7 +18,7 @@ How a pytest-hopper worker and a Hopper coordinator share one build. This is a d
 2. **At-least-once execution.** A file may run more than once when a lease expires (a dead or stalled worker). It never runs zero times.
 3. **First complete report wins.** Once a file is done, later reports for it are acknowledged as duplicates and change nothing.
 4. **Every request is retryable.** Joins, reports and releases are idempotent. Claims carry a client-generated `request` ID; a retried claim returns the original answer.
-5. **Same suite or refusal.** A worker whose manifest digest differs from the build's is refused with `409 manifest_mismatch`.
+5. **Same suite or refusal.** A worker whose manifest digest differs from the build's is refused with `409 manifest_mismatch`, unless it asked to match by position and its names differ only in their parameters.
 
 ## Transport
 
@@ -48,7 +48,15 @@ Creates the build if it does not exist. A higher `attempt` than the build's star
 { "build": "…", "attempt": 1, "state": "running", "lease_ttl_ms": 30000, "heartbeat_ms": 5000 }
 ```
 
-Errors: `409 manifest_mismatch` (the message and the `extra` and `missing` lists give examples of the tests that differ), `409 stale_attempt` (the build has moved to a later attempt).
+Errors: `409 manifest_mismatch` (the message and the `extra` and `missing` lists give examples of the tests that differ, and `only_parameters_differ` says whether matching by position would accept the worker), `409 stale_attempt` (the build has moved to a later attempt).
+
+**Matching by position.** With `"match_by_position": true` in the request, a worker whose digest differs is accepted if every difference is in the parameters of a test's name (the part in brackets). The files must be the same. In a file whose names are not all equal, the tests must line up in manifest order, so each file's `tests` are sent in collection order: each pair is either equal, or two names of the same function that the other side does not have. The answer then maps the build's name to the worker's for every test that differs:
+
+```json
+{ "renames": { "tests/test_a.py::test_x[0.30000000000000004]": "tests/test_a.py::test_x[0.3]" } }
+```
+
+Leases, reports and status always use the build's names; the worker translates. The answer depends only on the build's manifest and the request, so a retried join gets the same one.
 
 ### `POST claim`
 
