@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -25,12 +26,19 @@ def load_shards(root: Path) -> list[dict]:
     )
 
 
+def same_name(test: str) -> str:
+    """One name for a test whose computed floats differ in their last digits between runners."""
+    return re.sub(r"\d+\.\d{10,}", lambda m: f"{float(m[0]):.10g}", test)
+
+
 def load_records(root: Path) -> dict[str, list[dict]]:
     """Per mode, every test record across all shards and attempts, in file order."""
     by_mode: dict[str, list[dict]] = defaultdict(list)
     for p in sorted(root.rglob("*-a*.jsonl")):
         mode = p.name.split("-", 1)[0]
         by_mode[mode] += [json.loads(line) for line in p.read_text().splitlines() if line]
+    for r in (r for records in by_mode.values() for r in records):
+        r["id"] = same_name(r["id"])
     return by_mode
 
 

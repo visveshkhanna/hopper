@@ -14,4 +14,4 @@ Queue runs need a coordinator: the `HOPPER_URL` and `HOPPER_TOKEN` repository se
 
 Runner speed varies, so one run proves little. Repeat a configuration and compare the modes within each run.
 
-In scikit-learn, `test_lml_gradient` is left out of both modes. Its test names contain computed numbers whose last digit differs between GitHub's runners, and the queue refuses a runner that collects different tests.
+In scikit-learn, `test_lml_gradient`'s names contain computed numbers whose last digit differs between GitHub's runners, so queue mode runs with `--hopper-match-by-position`. The summary rounds such numbers before it compares the two modes.
