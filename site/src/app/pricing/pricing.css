@@ -32,7 +32,7 @@
 }
 .pricing dl div {
   display: grid;
-  grid-template-columns: 1fr 1.35fr auto;
+  grid-template-columns: 1fr 1.35fr 7.5rem;
   align-items: baseline;
   padding-block: 0.85rem;
   border-bottom: 1px solid var(--line);
@@ -41,6 +41,9 @@
 .pricing dd:last-child {
   font-weight: 650;
   font-size: 1.25rem;
+}
+.pricing dd:last-child {
+  text-align: right;
 }
 .pricing small {
   font-size: 0.9rem;

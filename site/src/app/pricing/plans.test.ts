@@ -8,9 +8,9 @@ test.each([
   [2000, 'Team', 29],
   [2001, 'Scale', 99],
   [10000, 'Scale', 99],
-  [10001, 'Scale', 107],
+  [10001, 'Scale', 99.01],
   [11000, 'Scale', 107],
-  [11001, 'Scale', 115],
+  [12500, 'Scale', 119],
 ] as const)('%i builds', (builds, plan, cost) => {
   expect(quote(builds, false)).toEqual({ plan, cost })
 })

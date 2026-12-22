@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { estimate } from './plans'
 
+const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2 })
+
 export function Calculator() {
   const [runs, setRuns] = useState('2')
   const [configs, setConfigs] = useState('5')
@@ -53,7 +55,7 @@ export function Calculator() {
           <>
             <strong>{result.builds.toLocaleString('en-US')}</strong> builds per month
             <span>
-              {result.plan} · ${result.cost.toLocaleString('en-US')} a month
+              {result.plan}, ${money(result.cost)} a month
               {isPublic ? ' under fair use' : ' to queue every build'}
             </span>
           </>
