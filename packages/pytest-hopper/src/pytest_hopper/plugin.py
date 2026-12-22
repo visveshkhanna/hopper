@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from . import durations as durations_mod
+from . import identity
 from .client import Client
 from .queue import QueueRunner, summary_lines
 from .split import Algorithm, split
@@ -108,7 +109,7 @@ def pytest_configure(config: pytest.Config) -> None:
         build=build,
         worker=worker,
         attempt=opt.hopper_attempt,
-        token=os.environ.get("HOPPER_TOKEN"),
+        token=os.environ.get("HOPPER_TOKEN") or identity.from_environment(opt.hopper_url),
         deadline_s=opt.hopper_timeout,
     )
     runner = QueueRunner(

@@ -33,6 +33,20 @@ pytest --hopper-queue --hopper-url "$HOPPER_URL" --hopper-build "$BUILD_ID"
 | `--hopper-timeout` | `HOPPER_TIMEOUT` | Seconds to retry an unreachable coordinator before failing (default 60). |
 | `--hopper-match-by-position` | `HOPPER_MATCH_BY_POSITION=1` | Accept parametrized names that differ between runners. See [Names that differ between runners](#names-that-differ-between-runners). |
 
+### Signing in from GitHub Actions
+
+There is no account or token to set up. Let the job prove which repository it runs for:
+
+```yaml
+permissions:
+  contents: read
+  id-token: write
+```
+
+pytest-hopper then asks GitHub for a short-lived signed token and renews it during the run. The coordinator sees the repository's name and ID, not your code or secrets. GitHub does not give this permission to pull requests from forks, so those runs cannot use queue mode yet.
+
+For a coordinator that uses a shared token instead, set `HOPPER_TOKEN`. It takes priority.
+
 ### Guarantees
 
 - A run never passes with tests missing. If the coordinator cannot confirm that every collected test was run, pytest exits with code 3.

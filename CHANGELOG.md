@@ -11,6 +11,7 @@ All notable changes to pytest-hopper are documented here. The format follows [Ke
 - Coordination protocol v0 (draft).
 - Queue mode reports how long each worker was blocked on the coordinator, how much of that was waiting for other workers' files, and how many requests it had to resend.
 - `--hopper-match-by-position`: accept a runner whose parametrized test names differ from the build's, such as a computed float whose last digit depends on the CPU, by matching them by position. Off by default.
+- Queue mode signs in with GitHub's OIDC token when the job has `permissions: id-token: write`, so no secret needs setting up. `HOPPER_TOKEN` still works and takes priority.
 
 ### Changed
 

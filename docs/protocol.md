@@ -22,7 +22,12 @@ How a pytest-hopper worker and a Hopper coordinator share one build. This is a d
 
 ## Transport
 
-JSON over HTTPS. Every path is under `/v0/builds/{build}/`, with the build ID URL-encoded. Authentication is `Authorization: Bearer <token>` (not enforced by the local coordinator).
+JSON over HTTPS. Every path is under `/v0/builds/{build}/`, with the build ID URL-encoded. Authentication is `Authorization: Bearer <token>` (not enforced by the local coordinator). The token is either:
+
+- **A GitHub Actions OIDC token** whose audience is the coordinator's origin (such as `https://hopper.example`). The coordinator checks GitHub's signature and reads the repository from it. Build IDs are private to a repository: two repositories using the same ID get two builds. The token expires within minutes, so a worker replaces it as the run goes on.
+- **A shared token** the coordinator was configured with.
+
+A missing, expired or invalid token gets `401`, and a repository the coordinator does not serve gets `403`.
 
 Every POST body includes:
 
@@ -30,7 +35,7 @@ Every POST body includes:
 { "worker": "runner-3", "attempt": 1 }
 ```
 
-Errors are `{"error": "<code>", "message": "<what to do>"}` with status 400, 404, 409 or 422. Clients retry on connection errors, 429 and 5xx with exponential backoff, and give up after a deadline (pytest-hopper: 60 s by default), failing the run.
+Errors are `{"error": "<code>", "message": "<what to do>"}` with status 400, 401, 403, 404, 409 or 422. Clients retry on connection errors, 429 and 5xx with exponential backoff, and give up after a deadline (pytest-hopper: 60 s by default), failing the run.
 
 ## Operations
 

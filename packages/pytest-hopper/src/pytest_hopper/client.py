@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import __version__
+from .identity import GitHubIdentity
 
 PROTOCOL = "v0"
 
@@ -47,7 +48,8 @@ class Client:
     build: str
     worker: str
     attempt: int
-    token: str | None = None
+    # A fixed token, or an identity that keeps a short-lived one fresh.
+    token: str | GitHubIdentity | None = field(default=None, repr=False)
     deadline_s: float = 60.0
     # How long to wait for the first try of a request. Later tries wait longer,
     # up to the maximum: most hung requests are a lost connection, and asking
@@ -113,16 +115,19 @@ class Client:
         url = f"{self.url.rstrip('/')}/{PROTOCOL}/builds/{build}/{op}"
         data = None if body is None else json.dumps(body).encode("utf-8")
         headers = {"Content-Type": "application/json", "User-Agent": f"pytest-hopper/{__version__}"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
 
         give_up = time.monotonic() + deadline_s
         delay = 0.2
         timeout = self.first_timeout_s if first_timeout_s is None else first_timeout_s
         last_error = "no attempt made"
+        refused_before = False
         while True:
             started = time.monotonic()
+            token = None
             try:
+                token = self.token.token() if isinstance(self.token, GitHubIdentity) else self.token
+                if token:
+                    headers["Authorization"] = f"Bearer {token}"
                 req = urllib.request.Request(url, data=data, method=method, headers=headers)
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
                     return json.loads(resp.read() or b"{}")
@@ -130,6 +135,11 @@ class Client:
                 parsed = _error_body(exc)
                 if exc.code == 409:
                     raise Conflict(parsed.get("error", "conflict"), parsed.get("message", str(exc)), parsed) from exc
+                if exc.code == 401 and token and isinstance(self.token, GitHubIdentity) and not refused_before:
+                    # It may have expired on the way. Try once more with a new one.
+                    refused_before = True
+                    self.token.reject(token)
+                    continue
                 if exc.code < 500 and exc.code != 429:
                     raise HopperError(f"coordinator rejected {op}: {parsed.get('message', exc)}") from exc
                 last_error = f"HTTP {exc.code}"
