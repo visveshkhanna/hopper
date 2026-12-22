@@ -44,7 +44,7 @@ permissions:
   id-token: write
 ```
 
-pytest-hopper then asks GitHub for a short-lived signed token and renews it during the run. The coordinator sees the repository's name and ID, not your code or secrets. GitHub does not give this permission to pull requests from forks, so those runs cannot use queue mode. The [GitHub Action](../../README.md#github-actions) splits them statically instead.
+pytest-hopper then asks GitHub for a short-lived signed token and renews it during the run. The token names the repository, branch, commit and workflow. The coordinator also receives test names, timings and outcomes. It never sees your code or secrets. GitHub does not give this permission to pull requests from forks, so those runs cannot use queue mode. The [GitHub Action](../../README.md#github-actions) splits them statically instead.
 
 For a coordinator that uses a shared token instead, set `HOPPER_TOKEN`. It takes priority.
 
