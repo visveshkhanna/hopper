@@ -1,0 +1,29 @@
+---
+title: Get started
+description: Choose how to share your pytest suite between CI runners.
+---
+
+Hopper runs one pytest suite on several CI runners. It can work in two ways:
+
+| | Queue | Static split |
+|---|---|---|
+| **How files are shared** | Runners take files from one queue until none are left | Each runner gets a fixed part before it starts |
+| **A slow runner** | takes less work | holds up the build |
+| **A runner that dies** | its files go to the others | its tests don't run until you re-run it |
+| **What it needs** | a coordinator, which keeps the queue | nothing |
+
+<Callout type="warn" title="Hopper is a pre-release">
+  There is no release on PyPI and no public coordinator yet. The queue works only with a coordinator you
+  have access to. Static splitting works today. Options may change before 0.1.0.
+</Callout>
+
+## Where to go next
+
+- On GitHub Actions, [use the Action](/docs/action). It chooses between the two for you.
+- On other CI systems, or without the Action, [run the queue yourself](/docs/queue).
+- To split without a coordinator, [use static splitting](/docs/static). It takes the same options and timings file as pytest-split.
+
+## Requirements
+
+- Python 3.10 to 3.14
+- pytest 7.4 or later

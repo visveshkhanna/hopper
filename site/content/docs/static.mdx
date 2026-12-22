@@ -1,0 +1,39 @@
+---
+title: Static splitting
+description: Give each runner a fixed part of the suite, with no coordinator.
+---
+
+Static splitting takes the same options and the same `.test_durations` file as [pytest-split](https://github.com/jerry-git/pytest-split), so you can switch without changing your workflow.
+
+## Install
+
+Hopper isn't on PyPI yet. Install it from the repository:
+
+```bash
+pip install "pytest-hopper @ git+https://github.com/visveshkhanna/hopper#subdirectory=packages/pytest-hopper"
+```
+
+Uninstall pytest-split first, since both define the same options.
+
+## Split the suite
+
+1. Record how long each test takes, and commit the `.test_durations` file:
+
+   ```bash
+   pytest --store-durations
+   ```
+
+2. Run one part on each runner. This is runner 1 of 4:
+
+   ```bash
+   pytest --splits 4 --group 1
+   ```
+
+Record the timings again now and then. As tests change, old timings make the parts uneven.
+
+## Choose an algorithm
+
+| `--splitting-algorithm` | How it splits |
+|---|---|
+| `duration_based_chunks` (default) | Cuts the suite, in order, into parts of equal expected time. |
+| `least_duration` | Gives each test, longest first, to the part with the least work. The parts are more even, but the tests of one file can end up on several runners. |

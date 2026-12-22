@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Static files only: no Worker code runs.
+  "name": "hopper-site-dev",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": { "directory": "out", "not_found_handling": "404-page" }
+}

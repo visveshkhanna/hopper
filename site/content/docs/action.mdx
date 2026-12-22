@@ -1,0 +1,64 @@
+---
+title: GitHub Action
+description: Share a suite between the jobs of a matrix.
+---
+
+Add a matrix with one job per runner, and put your pytest command in the Action:
+
+```yaml title=".github/workflows/test.yml"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets the job prove which repository it runs for
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      # Install Python and your dependencies as usual.
+      - uses: visveshkhanna/hopper@main
+        with:
+          run: pytest
+          shard: ${{ matrix.shard }}
+          shards: 4
+          url: ${{ vars.HOPPER_URL }}
+```
+
+There is no account to create and no token to store. You don't add the plugin to your dependencies either: the Action brings it along for this one step.
+
+Keep `fail-fast: false`. Otherwise GitHub cancels the other runners when one test fails.
+
+## Inputs
+
+| Input | Meaning |
+|---|---|
+| `run` | The command that runs pytest, such as `pytest` or `uv run pytest tests`. It should call pytest once. |
+| `shard` | This runner's number, from 1 to `shards`. |
+| `shards` | How many runners share the suite. |
+| `url` | The coordinator's address. The default is the `HOPPER_URL` environment variable. |
+| `name` | Names the test configuration. The default is the job and its matrix values, without the shard. |
+| `working-directory` | Where to run the command. |
+
+The `mode` output is `queue` or `static`.
+
+## Pull requests from forks
+
+GitHub usually gives pull requests from forks and from Dependabot no way to sign in. The Action then splits the suite statically, and says so in the run's annotations. Every test still runs. If anything else is missing, the job fails.
+
+## Several configurations
+
+Add other dimensions, such as a Django version, to the matrix as usual. Each combination gets its own queue.
+
+If one job runs two suites, give each step its own `name`. In a matrix, include the other dimensions in the name, such as `integration-${{ matrix.django }}`.
+
+## tox and nox
+
+Let these variables through to pytest, for example with `pass_env` in tox: `PYTHONPATH`, `PYTEST_ADDOPTS`, `HOPPER_*`, `GITHUB_*` and `ACTIONS_ID_TOKEN_*`. If they are dropped, the step fails and says so.
+
+## Limits
+
+- Run pytest once per step. A second run on the same shard is refused, because it would find the work done and pass without running anything. To try failures again, use GitHub's "Re-run failed jobs".
+- pytest-xdist (`-n`) doesn't work with the queue yet.

@@ -27,6 +27,26 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ty check packages action
 
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: site/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+
   action:
     name: Test the Action (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

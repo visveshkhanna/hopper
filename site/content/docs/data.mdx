@@ -1,0 +1,25 @@
+---
+title: What the coordinator receives
+description: The full list of what queue mode sends, and what it never sends.
+---
+
+In queue mode, each runner sends:
+
+- the names and file paths of your tests, including parameter values in the names
+- each test's outcome and how long it took
+- the build ID, shard, attempt and runner ID. By default the runner ID contains the host name
+- the versions of Python and pytest, and the platform
+
+On GitHub Actions it also sends GitHub's signed token, which names the repository, branch, commit and workflow.
+
+It never sends your source code, your secrets, or what your tests print. Failure messages stay in the job's log.
+
+Static splitting sends nothing.
+
+## How long it's kept
+
+The hosted coordinator deletes builds and timings after 90 days.
+
+## Check for yourself
+
+The plugin is open source. Every request it makes is in [`client.py`](https://github.com/visveshkhanna/hopper/blob/main/packages/pytest-hopper/src/pytest_hopper/client.py).

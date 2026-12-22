@@ -13,6 +13,7 @@ Hopper splits a pytest suite across CI runners. Static mode is a drop-in for pyt
 | `docs/protocol.md` | the coordination protocol, the contract between the plugin and any coordinator |
 | `docs/adr` | architecture decisions; read 0002 before touching queue mode |
 | `bench` | pytest-split against queue mode on pinned public suites, run by the manual `bench` workflow |
+| `site` | the website and docs (Next.js static export, Fumadocs), served as static files by Cloudflare |
 | `.github` | CI and the benchmark workflow |
 
 The coordinator lives in the private `hopper-cloud` repository (see [ADR 1](docs/adr/0001-open-client-hosted-coordinator.md)). Its end-to-end suite installs this plugin from a sibling checkout, so a plugin change should be checked there too: `cd ../hopper-cloud && pnpm e2e`.
@@ -28,6 +29,15 @@ uv run ty check packages action   # type check
 ```
 
 Run all four before every commit.
+
+For the site, in `site/`:
+
+```bash
+pnpm install
+pnpm dev                # http://localhost:3000
+pnpm run check          # lint, types, tests and build; run before every commit that touches it
+pnpm run deploy         # builds and deploys to the Cloudflare development address
+```
 
 ## Correctness rules
 
@@ -57,6 +67,14 @@ These protect Hopper's one promise: a build never passes with tests missing.
 - Unit tests sit in `packages/pytest-hopper/tests`. Plugin behaviour inside pytest uses `pytester`.
 - Assert what a user can observe: exit codes, which tests ran, files written.
 - New behaviour and every bug fix come with a test.
+
+## Site
+
+- Colours are the variables in `site/src/app/global.css`: a pure black ground, peacock blue for a pass, copper orange for a failure. One typeface, Archivo, wide for headings.
+- Every number is measured. `site/src/home/suite.json` holds recorded timings, `runs.ts` lists every run of the version it quotes, losses included, and the terminal output is the plugin's own. Never invent or drop a result.
+- A change to an option, exit code or Action input changes `site/content/docs` too.
+- `public/_headers` keeps search engines away (`noindex`) until the site has its own domain.
+- Never put a coordinator's or a deployment's address in this repository.
 
 ## Commits
 

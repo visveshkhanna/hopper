@@ -62,6 +62,7 @@ See [packages/pytest-hopper](packages/pytest-hopper/README.md) for options and g
 | [`packages/pytest-hopper`](packages/pytest-hopper) | the pytest plugin |
 | [`action.yml`](action.yml), [`action`](action) | the GitHub Action |
 | [`bench`](bench) | the benchmark against pytest-split on public suites |
+| [`site`](site) | the website and documentation |
 | [`docs/protocol.md`](docs/protocol.md) | the coordination protocol |
 | [`docs/adr`](docs/adr) | architecture decisions |
 

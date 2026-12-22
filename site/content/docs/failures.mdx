@@ -1,0 +1,47 @@
+---
+title: When a build fails
+description: What each exit code means, and what to do about it.
+---
+
+In queue mode, pytest passes only after the coordinator confirms that every collected test has a result. If that can't be confirmed, it fails.
+
+| Exit code | Meaning | What to do |
+|---|---|---|
+| 0 | Every test this runner ran passed, and the build is complete. | |
+| 1 | A test this runner ran failed. | Fix it, or re-run the failed jobs. |
+| 3 | The coordinator was unreachable, or couldn't confirm that every test ran. | Re-run the failed jobs. |
+| 4 | The coordinator refused this runner. | Read the message. Usually this runner collected different tests from the others. |
+
+## Re-running
+
+Use GitHub's "Re-run failed jobs". Only the tests that failed or never finished run again. If one runner fails with code 1, the build itself can still be complete: the other runners carry on and pass.
+
+## A runner died
+
+After 30 seconds without a sign of life, its files go back in the queue and other runners take them. The file it was in the middle of runs again from the start, so some tests can run twice. A test is never skipped to avoid that.
+
+GitHub still marks the dead job as failed. Re-run it to turn the build green: it finds the work done, and finishes after collecting the tests.
+
+## A runner collected different tests
+
+Every runner must collect the same tests, or a gap could go unnoticed. The message names a test that differs. Look for:
+
+- a dependency or pytest plugin that only some runners have
+- different pytest arguments
+- two matrix configurations that share a build ID or `name`
+- parameters that change from run to run, such as random values or the order of a set
+
+## Names that differ between runners
+
+pytest puts parameter values in test names, and a computed value can differ between machines. In scikit-learn 1.10.0, one runner collects `test_lml_gradient[…316.2277660168379…]` and another `test_lml_gradient[…316.22776601683796…]`. The second runner is refused, because Hopper can't tell that these are the same test.
+
+The best fix is to give the parameters fixed names with pytest's `ids=`. If you can't, add `--hopper-match-by-position` on every runner. The names that differ within a file are then matched by their position, if the whole file lines up.
+
+<Callout type="warn">
+  Don't use it if parameter values are random or change order from run to run. When every name in a file
+  differs, Hopper can't see that the order changed, and a test could go unrun without the build failing.
+</Callout>
+
+## A test fails only with Hopper
+
+Files run longest first, and which files share a runner changes from build to build. A test that depends on another file having run before it, or not having run, can fail. The same test usually fails in plain pytest if you run the files in that order. Within a file, tests keep their order.

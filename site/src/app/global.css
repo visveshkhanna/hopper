@@ -1,0 +1,66 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+
+/* The dashboard uses the same colours. Peacock blue is a pass, copper orange a failure. */
+:root {
+  --ground: #000000;
+  --raised: #07191f;
+  --line: #18363f;
+  --ink: #eaf4f6;
+  --soft: #93aeb6;
+  --peacock: #008fb3;
+  --peacock-bright: #1fb6da;
+  --fail: #e8663d;
+}
+.dark {
+  --color-fd-background: var(--ground);
+  --color-fd-foreground: var(--ink);
+  --color-fd-muted: var(--raised);
+  --color-fd-muted-foreground: var(--soft);
+  --color-fd-popover: var(--raised);
+  --color-fd-popover-foreground: var(--ink);
+  --color-fd-card: var(--raised);
+  --color-fd-card-foreground: var(--ink);
+  --color-fd-border: var(--line);
+  --color-fd-primary: var(--peacock-bright);
+  --color-fd-primary-foreground: #00141a;
+  --color-fd-secondary: var(--raised);
+  --color-fd-secondary-foreground: var(--ink);
+  --color-fd-accent: #0c2932;
+  --color-fd-accent-foreground: var(--ink);
+  --color-fd-ring: var(--peacock-bright);
+}
+.dark #nd-sidebar {
+  --color-fd-muted: #0c2932;
+  --color-fd-secondary: var(--raised);
+  --color-fd-muted-foreground: var(--soft);
+}
+html {
+  scrollbar-gutter: stable;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "Archivo Variable", system-ui, sans-serif;
+}
+#nd-page h1,
+#nd-page h2,
+#nd-page h3 {
+  font-stretch: 116%;
+  letter-spacing: -0.01em;
+}
+.docs-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-stretch: 122%;
+}
+#nd-page td code {
+  white-space: nowrap;
+}
