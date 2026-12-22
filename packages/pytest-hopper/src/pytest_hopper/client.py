@@ -49,10 +49,16 @@ class Client:
     attempt: int
     token: str | None = None
     deadline_s: float = 60.0
-    request_timeout_s: float = 15.0
+    # How long to wait for the first try of a request. Later tries wait longer,
+    # up to the maximum: most hung requests are a lost connection, and asking
+    # again at once is safe, but a slow coordinator needs time to answer.
+    first_timeout_s: float = 5.0
+    max_timeout_s: float = 20.0
     sleep: Callable[[float], None] = time.sleep
     # Requests that had to be sent again after a network error, 5xx or 429.
     retries: int = field(default=0, init=False)
+    # Seconds each try took, answered or not. Appended from several threads.
+    latencies: list[float] = field(default_factory=list, init=False)
 
     def join(
         self, manifest: dict[str, Any], environment: dict[str, str], *, match_by_position: bool = False
@@ -60,7 +66,8 @@ class Client:
         body: dict[str, Any] = {"manifest": manifest, "environment": environment}
         if match_by_position:
             body["match_by_position"] = True
-        return self._post("join", body)
+        # The manifest can be several MB, so give it time to upload.
+        return self._post("join", body, first_timeout_s=self.max_timeout_s)
 
     def claim(self, want_ms: int = 0) -> dict[str, Any]:
         """Claim work. ``want_ms`` asks for at least that much estimated work, as several files if need be."""
@@ -72,8 +79,9 @@ class Client:
     def heartbeat(self, leases: list[str]) -> dict[str, Any]:
         return self._post("heartbeat", {"leases": leases}, deadline_s=min(self.deadline_s, 10.0))
 
-    def report(self, lease: str, path: str, results: list[dict[str, Any]]) -> dict[str, Any]:
-        return self._post("report", {"lease": lease, "file": path, "results": results})
+    def report(self, files: list[dict[str, Any]]) -> dict[str, Any]:
+        """Report finished files, each ``{"lease", "file", "results"}``."""
+        return self._post("report", {"files": files})
 
     def release(self, leases: list[str]) -> dict[str, Any]:
         return self._post("release", {"leases": leases}, deadline_s=min(self.deadline_s, 5.0))
@@ -81,11 +89,26 @@ class Client:
     def status(self) -> dict[str, Any]:
         return self._request("GET", "status", None, self.deadline_s)
 
-    def _post(self, op: str, body: dict[str, Any], deadline_s: float | None = None) -> dict[str, Any]:
+    def _post(
+        self,
+        op: str,
+        body: dict[str, Any],
+        deadline_s: float | None = None,
+        first_timeout_s: float | None = None,
+    ) -> dict[str, Any]:
         payload = {"worker": self.worker, "attempt": self.attempt, **body}
-        return self._request("POST", op, payload, self.deadline_s if deadline_s is None else deadline_s)
+        return self._request(
+            "POST", op, payload, self.deadline_s if deadline_s is None else deadline_s, first_timeout_s
+        )
 
-    def _request(self, method: str, op: str, body: dict[str, Any] | None, deadline_s: float) -> dict[str, Any]:
+    def _request(
+        self,
+        method: str,
+        op: str,
+        body: dict[str, Any] | None,
+        deadline_s: float,
+        first_timeout_s: float | None = None,
+    ) -> dict[str, Any]:
         build = urllib.parse.quote(self.build, safe="")
         url = f"{self.url.rstrip('/')}/{PROTOCOL}/builds/{build}/{op}"
         data = None if body is None else json.dumps(body).encode("utf-8")
@@ -95,11 +118,13 @@ class Client:
 
         give_up = time.monotonic() + deadline_s
         delay = 0.2
+        timeout = self.first_timeout_s if first_timeout_s is None else first_timeout_s
         last_error = "no attempt made"
         while True:
+            started = time.monotonic()
             try:
                 req = urllib.request.Request(url, data=data, method=method, headers=headers)
-                with urllib.request.urlopen(req, timeout=self.request_timeout_s) as resp:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
                     return json.loads(resp.read() or b"{}")
             except urllib.error.HTTPError as exc:
                 parsed = _error_body(exc)
@@ -111,6 +136,8 @@ class Client:
             except (urllib.error.URLError, OSError, ValueError) as exc:
                 # ValueError covers a truncated JSON body from a dropped connection.
                 last_error = str(getattr(exc, "reason", exc))
+            finally:
+                self.latencies.append(time.monotonic() - started)
             if time.monotonic() + delay > give_up:
                 raise Unavailable(
                     f"cannot reach the Hopper coordinator at {self.url} ({op}: {last_error}) after {deadline_s:.0f}s"
@@ -118,6 +145,7 @@ class Client:
             self.retries += 1
             self.sleep(delay * (0.5 + random.random()))
             delay = min(delay * 2, 5.0)
+            timeout = min(timeout * 2, self.max_timeout_s)
 
 
 def _error_body(exc: urllib.error.HTTPError) -> dict[str, Any]:

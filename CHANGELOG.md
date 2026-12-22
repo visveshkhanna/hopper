@@ -15,6 +15,9 @@ All notable changes to pytest-hopper are documented here. The format follows [Ke
 ### Changed
 
 - Queue mode sends reports in the background and makes the next claim while the current file's last tests run, so a distant coordinator no longer adds two round trips per file to every worker. Claims ask for enough work (`want_ms`) to cover the next claim, so runs of very short files come several to a lease.
+- One request reports every file finished since the last one. Before, each file took its own request, so a suite ending in many short files left every runner waiting for the backlog, 7 s or more on a 4-runner scikit-learn build.
+- A request with no answer is sent again after 5 s rather than 15 s, with a longer wait on each further try.
+- The queue mode summary shows how many requests a worker made, with their median and slowest times.
 
 ### Fixed
 

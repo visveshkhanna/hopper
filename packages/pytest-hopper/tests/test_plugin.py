@@ -91,7 +91,7 @@ def test_matching_by_position_runs_and_reports_under_the_build_s_names(pytester,
         ]
     )
 
-    def request(self, method, op, body, deadline_s):
+    def request(self, method, op, body, *_):
         sent[op] = body
         return {
             "join": lambda: {"renames": {theirs[0]: "test_m.py::test_a[0.31]"}},
@@ -105,7 +105,7 @@ def test_matching_by_position_runs_and_reports_under_the_build_s_names(pytester,
 
     result.assert_outcomes(passed=1, failed=1)
     assert sent["join"]["match_by_position"] is True
-    assert [(r["id"], r["outcome"]) for r in sent["report"]["results"]] == [
+    assert [(r["id"], r["outcome"]) for r in sent["report"]["files"][0]["results"]] == [
         (theirs[0], "failed"),
         (theirs[1], "passed"),
     ]

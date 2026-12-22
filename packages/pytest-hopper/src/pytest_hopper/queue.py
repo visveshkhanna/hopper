@@ -12,8 +12,8 @@ only passes ``nextitem=None`` when no work is left to claim.
 
 The coordinator may be a few hundred milliseconds away, and a suite can have
 thousands of files, so the test thread never waits on a round trip it can avoid.
-Background threads send reports, several at once, since a run of short files
-can finish faster than one report per round trip. Another makes the next claim while
+Background threads send reports, each taking every file finished since the last,
+since a run of short files finishes faster than a round trip each. Another makes the next claim while
 the last few tests held run, starting early enough to cover the measured claim
 latency, and asks for enough work to cover the claim after it: files shorter
 than a round trip come several to a lease.
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import contextlib
 import platform
+import statistics
 import sys
 import threading
 import time
@@ -78,6 +79,8 @@ class QueueRunner:
     _outcomes: dict[tuple[str, str], _Outcome] = field(default_factory=dict)
     _running: _Slot | None = None
     _held: set[str] = field(default_factory=set)
+    # Files of each lease whose results the coordinator does not have yet.
+    _unreported: dict[str, int] = field(default_factory=dict)
     _lease_tests: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _stop: threading.Event = field(default_factory=threading.Event)
@@ -91,6 +94,8 @@ class QueueRunner:
         default_factory=lambda: futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="hopper-claim")
     )
     _reports: list[futures.Future[None]] = field(default_factory=list)
+    # Finished files no request has taken yet.
+    _unsent: list[dict[str, Any]] = field(default_factory=list)
     _claim: futures.Future[tuple[dict[str, Any], float]] | None = None
     # Seconds a claim takes, smoothed; starts from the join round trip.
     _claim_s: float = 0.5
@@ -272,6 +277,7 @@ class QueueRunner:
         lease_id = lease["id"]
         with self._lock:
             self._held.add(lease_id)
+            self._unreported[lease_id] = len(lease["files"])
         for f in lease["files"]:
             tests = sorted((self.renames.get(t, t) for t in f["tests"]), key=lambda t: self._order.get(t, -1))
             unknown = [t for t in tests if t not in self._items]
@@ -293,16 +299,24 @@ class QueueRunner:
             results.append(
                 {"id": self._build_names.get(t, t), "outcome": outcome, "duration": round(o.duration if o else 0.0, 6)}
             )
-        last = not any(k[0] == lease for k in self._lease_tests)
         self.ran_files += 1
-        self._reports.append(self._reporter.submit(self._send_report, lease, path, results, last))
+        with self._lock:
+            self._unsent.append({"lease": lease, "file": path, "results": results})
+        self._reports.append(self._reporter.submit(self._send_reports))
 
-    def _send_report(self, lease: str, path: str, results: list[dict[str, Any]], last: bool) -> None:
-        self.client.report(lease, path, results)
-        # Keep heartbeating the lease until the coordinator has the results.
-        if last:
-            with self._lock:
-                self._held.discard(lease)
+    def _send_reports(self) -> None:
+        with self._lock:
+            files, self._unsent = self._unsent, []
+        if not files:
+            return  # An earlier request took this file along.
+        self.client.report(files)
+        # Keep heartbeating a lease until the coordinator has all its results.
+        with self._lock:
+            for f in files:
+                self._unreported[f["lease"]] -= 1
+                if self._unreported[f["lease"]] == 0:
+                    del self._unreported[f["lease"]]
+                    self._held.discard(f["lease"])
 
     def _check_reports(self) -> None:
         """Raise the error of any report that failed; forget the ones that landed."""
@@ -376,6 +390,11 @@ def summary_lines(runner: QueueRunner) -> list[str]:
         f"hopper: blocked {runner.blocked_s:.1f}s on the coordinator ({runner.waited_s:.1f}s of it waiting "
         f"for other workers' files), {runner.client.retries} request(s) retried",
     ]
+    if latencies := runner.client.latencies:
+        lines.append(
+            f"hopper: {len(latencies)} requests to the coordinator, median {statistics.median(latencies):.2f}s, "
+            f"slowest {max(latencies):.2f}s"
+        )
     if runner.renames:
         theirs, ours = next(iter(runner.renames.items()))
         lines.append(

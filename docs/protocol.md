@@ -76,7 +76,7 @@ Returns one of:
 
 `wait` means workers, possibly this one, hold the remaining files, or their reports have not landed yet. Keep polling: if one dies, its lease expires and the file is handed out again. Files are handed out longest first, by known duration.
 
-A lease with several files is reported one file at a time. It stays live, and needs heartbeats, until every one of its files is reported or it is released; when it expires, its unreported files go back to pending.
+A lease's files can be reported in separate requests. It stays live, and needs heartbeats, until every one of its files is reported or it is released; when it expires, its unreported files go back to pending.
 
 ### `POST heartbeat`
 
@@ -89,11 +89,20 @@ Returns `{"active": [...], "lost": [...]}`. A lost lease is not fatal: the worke
 ### `POST report`
 
 ```json
-{ "worker": "w1", "attempt": 1, "lease": "1.7", "file": "tests/test_a.py",
-  "results": [ { "id": "tests/test_a.py::test_x", "outcome": "passed", "duration": 0.41 } ] }
+{ "worker": "w1", "attempt": 1,
+  "files": [ { "lease": "1.7", "file": "tests/test_a.py",
+               "results": [ { "id": "tests/test_a.py::test_x", "outcome": "passed", "duration": 0.41 } ] } ] }
 ```
 
-`outcome` is one of `passed`, `failed`, `skipped`, `error`, `xfailed`, `xpassed`. The results must name exactly the tests the lease granted for that file, or the coordinator answers `422 incomplete_report`. Returns `{"accepted": true, "duplicate": false}`, or `{"accepted": false, "duplicate": true}` when the file was already done.
+One request can report several finished files, from one lease or many, so that a run of short files does not cost a round trip each.
+
+`outcome` is one of `passed`, `failed`, `skipped`, `error`, `xfailed`, `xpassed`. Each file's results must name exactly the tests the lease granted for that file, or the coordinator answers `422 incomplete_report`. Returns an answer per file, in order; `duplicate` means the file was already done:
+
+```json
+{ "files": [ { "file": "tests/test_a.py", "accepted": true, "duplicate": false } ] }
+```
+
+Files are recorded independently: if one is refused, the request fails, but the files before it stay recorded. Sending the request again is safe, since those come back as duplicates.
 
 A report on an expired lease is accepted if nobody has finished the file yet.
 
